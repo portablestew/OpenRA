@@ -33,7 +33,7 @@ description: OpenRA text_adventure patterns.
 - Power: `power` is `{provided, drained, excess, state}`. `state` is `Normal` (provided ≥ drained), `Low` or `Critical`. Low power disables defenses such as TSLA, AGUN and SAM; PBOX, HBOX, GUN and FTUR keep firing.
 - Stats: `fs_grep` `^\^Artillery:|^\^TeslaWeapon:` in `mods/ra/weapons/`. `Range: 12c0` is 12 cells; `7c0` is 7.
 - Queue past your funds: `{"cmd":"order","actor":<queue actor>,"order":"StartProduction","item":"e1","extra_data":1}`. `build` refuses an item you cannot afford; `StartProduction` queues it, and it builds as funds arrive.
-- Costs compare against `funds`, the spendable total (`cash_funds + resource_funds`). `cash_funds` is only the uncapped pool; `resource_funds` is only the harvested pool, capped by `resource_funds_capacity`. A `SilosNeeded` notification means that cap is full and further harvest is wasted: build a silo or spend.
+- Costs compare against `funds`, the spendable total (`cash_funds + resource_funds`). `cash_funds` is only the uncapped pool; `resource_funds` is only the harvested pool, capped by `resource_funds_capacity`. A `SilosNeeded` notification means you are above 80% of that cap, and a harvester stalls at the dock once it is full: build a silo or spend.
 - `powers` lists each support power you can see, with its charge. Your own are always listed. An opponent's silo countdown is listed when the engine shows you its timer. A charging power is not ready, and `remaining_ticks` says when it will be. An empty list does not mean no opponent power is charging.
 - Group orders are partial: a matched actor that is dead, not owned, or refuses the name is skipped with its `error`, and the rest are ordered. `skipped` lists them, and is absent when none were skipped. The group is refused only when no matched actor can take the order.
 - `queued:true` appends to one actor's own activity queue; it does not make a group wait for its other members.
@@ -46,7 +46,7 @@ description: OpenRA text_adventure patterns.
 - Avoid `digest:false` unless you need more detail. It drops `state` and the map keys from the reply, header included, so the reply gets thinner, not richer. For more detail, call `state`.
 - Prefer long waits over polling: `timeout_ticks` is an integer 0-1000. Call `state` for enemy IDs beyond `threats`. Use the wait header, `production` and `look` for routine monitoring.
 - A `known_counts` of zero means you have not seen any, not that there are none.
-- Fog and shroud: a structure you have seen stays visible there, and units will attack it, but it gets no state updates. Units keep attacking after it is destroyed unless you scout it again.
+- Fog and shroud: a structure you have seen stays visible there, and units will attack it. Its units row is the live one, not a snapshot. Units keep attacking after it is destroyed unless you scout it again.
 - Hidden artillery can hit your base from fog.
 - Attacked from the shroud: `attacker:null` with `attacker_shrouded:true` is a real but unseen attacker. `attacker_bearing` points from the victim at it (null when the firer died before the shot landed).
 - NoBuild `reason:"exit_blocked"` on a war factory: `SetRallyPoint` its `producer` to a cell clear of the exit: `{"cmd":"order","actor":<producer>,"order":"SetRallyPoint","cell":[x,y]}`.
@@ -86,11 +86,12 @@ description: OpenRA text_adventure patterns.
 ## Enemy structure intel
 
 - The fog-gated structure inventory is the full digest: state's units carries every known actor,
-  enemy structures included, at their frozen (last-seen) cell and hp, and players[].known_counts
-  is the per-type count of what you know. threats is a top-15 by standoff, at most 3 per type
+  enemy structures included, at their live cell and hp (fog decides which actors are listed, not
+  what they show), and players[].known_counts is the per-type count of the live actors you know. threats is a top-15 by standoff, at most 3 per type
   (structures included) — a warning list, not an inventory.
 - actors has no fog gate: it lists every live actor matching the filters, so an enemy owner leaks
   structures you have never seen. Never point it at an enemy owner.
-- Known is stale until re-scouted: a seen-once structure stays known at its last-seen cell and hp,
-  known_counts counts the destroyed-but-unscouted, and units keep attacking the dead one (the fog
-  rules above). Re-scout before you count on a structure or commit an attack.
+- Membership is fog-gated, but the values are live: a seen-once structure stays listed while it
+  exists, and one that drops out of units, threats and known_counts has been destroyed, not merely
+  moved out of sight. Units keep attacking the dead one (line 57): re-scout before you count on a
+  structure or commit an attack.
