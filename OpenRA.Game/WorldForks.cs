@@ -651,6 +651,24 @@ namespace OpenRA
 		/// </remarks>
 		internal static bool ShareLiveAsset(object o)
 		{
+			var type = o.GetType();
+			if (shareByType.TryGetValue(type, out var shared))
+				return shared;
+
+			shared = ComputeShareLiveAsset(o);
+			shareByType[type] = shared;
+			return shared;
+		}
+
+		static readonly System.Collections.Concurrent.ConcurrentDictionary<System.Type, bool> shareByType = new();
+
+		/// <summary>
+		/// The share policy itself. Its answer must depend only on the runtime type of <paramref name="o"/>, because
+		/// <see cref="ShareLiveAsset"/> memoizes it per type. A check on the instance's state would be stale for every later
+		/// value of the same type.
+		/// </summary>
+		internal static bool ComputeShareLiveAsset(object o)
+		{
 			switch (o)
 			{
 				// Reflection objects are immutable, process-wide singletons and TraitDictionary keys -
