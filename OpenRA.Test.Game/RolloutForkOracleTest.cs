@@ -40,6 +40,7 @@ namespace OpenRA.Test
 		[TestCase(RolloutScenarios.Rung.S1, TestName = "A rollout fork with a mid-build production queue (S1) ticks identically to its parent")]
 		[TestCase(RolloutScenarios.Rung.S2, TestName = "A rollout fork with a harvester working an ore field (S2) ticks identically to its parent")]
 		[TestCase(RolloutScenarios.Rung.S3, TestName = "A rollout fork with two platoons in combat (S3) ticks identically to its parent")]
+		[TestCase(RolloutScenarios.Rung.S4, TestName = "A rollout fork of a mid-game build-up (S4) ticks identically to its parent")]
 		public void ForkForRolloutMatchesParentTickForTick(RolloutScenarios.Rung rung)
 		{
 			using var parent = RolloutScenarios.Create(rung);

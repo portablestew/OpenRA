@@ -64,6 +64,7 @@ namespace OpenRA.Test
 			var s1 = Measure(RolloutScenarios.Rung.S1);
 			Measure(RolloutScenarios.Rung.S2);
 			Measure(RolloutScenarios.Rung.S3);
+			Measure(RolloutScenarios.Rung.S4);
 
 			Assert.That(s1.Active, Is.GreaterThanOrEqualTo(s0.Active + RolloutScenarios.ProductionAddedActors),
 				"S1 must add its queue host and its placed POWR to S0's active actors (plan §3).");
@@ -220,6 +221,7 @@ namespace OpenRA.Test
 			RolloutScenarios.Rung.S1 => $"target >= S0 + {RolloutScenarios.ProductionAddedActors}, asserted",
 			RolloutScenarios.Rung.S2 => $"target >= {RolloutScenarios.S2ActiveFloor}, asserted",
 			RolloutScenarios.Rung.S3 => $"target >= {RolloutScenarios.S3ActiveFloor}, asserted",
+			RolloutScenarios.Rung.S4 => $"target >= {RolloutBuildUp.TargetActive}, asserted",
 			_ => "no target",
 		};
 	}

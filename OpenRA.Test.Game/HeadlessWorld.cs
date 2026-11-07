@@ -359,7 +359,7 @@ namespace OpenRA.Test
 		public static HeadlessWorld Create(int seed) => Create(seed, HeadlessMod.MapUid);
 
 		/// <summary>Builds a headless world for the map with the given UID, at the given seed. See <see cref="Create(int)"/>.</summary>
-		public static HeadlessWorld Create(int seed, string mapUid)
+		public static HeadlessWorld Create(int seed, string mapUid, string startingCash = null)
 		{
 			var om = new OrderManager(new EchoConnection());
 
@@ -376,6 +376,10 @@ namespace OpenRA.Test
 
 			// Every local frame is a net frame, so the tick loop below advances one world tick per iteration.
 			lobby.GlobalSettings.NetFrameInterval = 1;
+
+			// The lobby's Starting Cash option (PlayerResources reads "startingcash"), set as a lobby choice before the world loads.
+			if (startingCash != null)
+				lobby.GlobalSettings.LobbyOptions["startingcash"] = new Session.LobbyOptionState { Value = startingCash, PreferredValue = startingCash };
 
 			var preview = modData.MapCache[mapUid];
 			var mapPlayers = preview.Players.Players;

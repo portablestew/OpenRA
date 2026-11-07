@@ -32,7 +32,7 @@ namespace OpenRA.Test
 	/// </summary>
 	static class RolloutScenarios
 	{
-		internal enum Rung { Idle, S0, S1, S2, S3 }
+		internal enum Rung { Idle, S0, S1, S2, S3, S4 }
 
 		/// <summary>The map S2 is pinned to (docs/2-plan.md §3, map pinning; the title as in its map.yaml).</summary>
 		public const string S2MapTitle = "A Nuclear Winter";
@@ -87,6 +87,9 @@ namespace OpenRA.Test
 				idle.Tick(TicksBeforeFork);
 				return idle;
 			}
+
+			if (rung == Rung.S4)
+				return RolloutBuildUp.Create();
 
 			var w = rung is Rung.S2 or Rung.S3
 				? HeadlessWorld.Create(CombatSeed, HeadlessMod.MapUidByTitle(S2MapTitle))
@@ -150,7 +153,7 @@ namespace OpenRA.Test
 		}
 
 		/// <summary>The nearest cell, searching outward from <paramref name="near"/>, that holds a resource.</summary>
-		static CPos? NearestOre(World world, CPos near, int radius)
+		internal static CPos? NearestOre(World world, CPos near, int radius)
 		{
 			var map = world.Map;
 			for (var r = 0; r <= radius; r++)
@@ -181,7 +184,7 @@ namespace OpenRA.Test
 		public static int ActiveHealth(World world) =>
 			world.Actors.Where(IsActive).Sum(a => a.TraitOrDefault<IHealth>()?.HP ?? 0);
 
-		static bool IsActive(Actor a) =>
+		internal static bool IsActive(Actor a) =>
 			a.IsInWorld && a.Owner != null && a.Owner.PlayerReference.Playable && a.Info != a.World.Map.Rules.Actors[SystemActors.Player];
 
 		/// <summary>
@@ -348,19 +351,19 @@ namespace OpenRA.Test
 		/// The first top-left cell, searching outward from <paramref name="near"/>, where the game's own placement rule
 		/// accepts a POWR. Called by reflection because the rule lives in OpenRA.Mods.Common.
 		/// </summary>
-		static CPos ValidPlacement(World world, CPos near)
+		internal static CPos ValidPlacement(World world, CPos near, string building = "powr", int maxRadius = 10)
 		{
-			var ai = world.Map.Rules.Actors["powr"];
+			var ai = world.Map.Rules.Actors[building];
 			var bi = ai.TraitInfos<ITraitInfoInterface>().First(i => i.GetType().Name == "BuildingInfo");
 			var buildingUtils = PathFinderOf(world).GetType().Assembly.GetType("OpenRA.Mods.Common.Traits.BuildingUtils");
 			var canPlace = buildingUtils.GetMethod("CanPlaceBuilding");
 
-			for (var radius = 0; radius <= 10; radius++)
+			for (var radius = 0; radius <= maxRadius; radius++)
 				foreach (var topLeft in Around(near, radius))
 					if ((bool)canPlace.Invoke(null, [world, topLeft, ai, bi, null]))
 						return topLeft;
 
-			throw new InvalidOperationException($"No POWR placement found within 10 cells of {near}.");
+			throw new InvalidOperationException($"No {building} placement found within {maxRadius} cells of {near}.");
 		}
 
 		static object PathFinderOf(World world) => world.WorldActor.TraitsImplementing<object>().First(t => t.GetType().Name == "PathFinder");
@@ -379,14 +382,14 @@ namespace OpenRA.Test
 
 		const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-		static object Field(object target, string name)
+		internal static object Field(object target, string name)
 		{
 			var field = target.GetType().GetField(name, AnyInstance);
 			Assert.That(field, Is.Not.Null, $"{target.GetType().Name} has no field {name}; the harness's reflection is stale.");
 			return field.GetValue(target);
 		}
 
-		static object Property(object target, string name)
+		internal static object Property(object target, string name)
 		{
 			var property = target.GetType().GetProperty(name, AnyInstance);
 			Assert.That(property, Is.Not.Null, $"{target.GetType().Name} has no property {name}; the harness's reflection is stale.");
