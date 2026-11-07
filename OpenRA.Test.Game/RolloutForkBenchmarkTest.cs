@@ -19,7 +19,7 @@ namespace OpenRA.Test
 {
 	/// <summary>
 	/// The Monte Carlo rollout harness (docs/2-plan.md §2–§4): the production fork and the rollout tick, measured on the
-	/// scenario rungs Idle, S0 and S1. F is one <see cref="WorldForks.ForkForRollout"/> call. T is the bare
+	/// scenario rungs Idle, S0, S1 and S2. F is one <see cref="WorldForks.ForkForRollout"/> call. T is the bare
 	/// <c>World.Tick()</c> the evaluator runs, inside a rollout scope over the production horizon. Each rung is asserted
 	/// against its active-actor target before anything is timed, and every timed region is free of sync hashes and of
 	/// vitality reads.
@@ -62,6 +62,7 @@ namespace OpenRA.Test
 			Measure(RolloutScenarios.Rung.Idle);
 			var s0 = Measure(RolloutScenarios.Rung.S0);
 			var s1 = Measure(RolloutScenarios.Rung.S1);
+			Measure(RolloutScenarios.Rung.S2);
 
 			Assert.That(s1.Active, Is.GreaterThanOrEqualTo(s0.Active + RolloutScenarios.ProductionAddedActors),
 				"S1 must add its queue host and its placed POWR to S0's active actors (plan §3).");
@@ -176,7 +177,7 @@ namespace OpenRA.Test
 			Assert.That(RolloutScenarios.ActiveHealth(fork), Is.LessThan(healthBefore),
 				$"{rung}: no active HP was lost over the horizon, so the combat is not live.");
 
-			if (rung != RolloutScenarios.Rung.S1)
+			if (rung is not (RolloutScenarios.Rung.S1 or RolloutScenarios.Rung.S2))
 				return;
 
 			// A POWR that finishes inside the horizon is no longer queued as mid-build, which counts as advancing: it reads as 0.
@@ -216,6 +217,7 @@ namespace OpenRA.Test
 		{
 			RolloutScenarios.Rung.S0 => $"target {S0ActiveActors}, asserted exact",
 			RolloutScenarios.Rung.S1 => $"target >= S0 + {RolloutScenarios.ProductionAddedActors}, asserted",
+			RolloutScenarios.Rung.S2 => $"target >= {RolloutScenarios.S2ActiveFloor}, asserted",
 			_ => "no target",
 		};
 	}

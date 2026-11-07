@@ -33,6 +33,7 @@ namespace OpenRA.Test
 		[TestCase(RolloutScenarios.Rung.Idle, TestName = "The memoized share policy answers every recorded call of an idle clone as the per-call policy does")]
 		[TestCase(RolloutScenarios.Rung.S0, TestName = "The memoized share policy answers every recorded call of a mid-combat clone as the per-call policy does")]
 		[TestCase(RolloutScenarios.Rung.S1, TestName = "The memoized share policy answers every recorded call of a clone with a production queue as the per-call policy does")]
+		[TestCase(RolloutScenarios.Rung.S2, TestName = "The memoized share policy answers every recorded call of a clone with a harvester and refinery as the per-call policy does")]
 		public void MemoAnswersEveryRecordedCall(RolloutScenarios.Rung rung)
 		{
 			using var parent = RolloutScenarios.Create(rung);
@@ -50,6 +51,7 @@ namespace OpenRA.Test
 		[TestCase(RolloutScenarios.Rung.Idle, TestName = "A clone of an idle world under the memoized policy matches one under the per-call policy")]
 		[TestCase(RolloutScenarios.Rung.S0, TestName = "A clone of a mid-combat world under the memoized policy matches one under the per-call policy")]
 		[TestCase(RolloutScenarios.Rung.S1, TestName = "A clone of a world with a production queue under the memoized policy matches one under the per-call policy")]
+		[TestCase(RolloutScenarios.Rung.S2, TestName = "A clone of a world with a harvester and refinery under the memoized policy matches one under the per-call policy")]
 		public void MemoCloneMatchesPerCallClone(RolloutScenarios.Rung rung)
 		{
 			using var parent = RolloutScenarios.Create(rung);

@@ -22,7 +22,7 @@ namespace OpenRA.Test
 	/// through the order pipeline, because that would drive the parent's pipeline a second time. The fork's ticks run inside
 	/// a rollout scope, as production's do, and the parent's ticks run outside it.
 	/// <para>
-	/// The oracle runs in the default suite and covers the idle control plus every landed rung (S0, S1), so each rung's
+	/// The oracle runs in the default suite and covers the idle control plus every landed rung (S0, S1, S2), so each rung's
 	/// state is held to the same faithfulness bar as the one the benchmark times.
 	/// </para>
 	/// </summary>
@@ -38,6 +38,7 @@ namespace OpenRA.Test
 		[TestCase(RolloutScenarios.Rung.Idle, TestName = "A rollout fork of an idle world ticks identically to its parent")]
 		[TestCase(RolloutScenarios.Rung.S0, TestName = "A rollout fork mid-combat (S0) ticks identically to its parent")]
 		[TestCase(RolloutScenarios.Rung.S1, TestName = "A rollout fork with a mid-build production queue (S1) ticks identically to its parent")]
+		[TestCase(RolloutScenarios.Rung.S2, TestName = "A rollout fork with a harvester working an ore field (S2) ticks identically to its parent")]
 		public void ForkForRolloutMatchesParentTickForTick(RolloutScenarios.Rung rung)
 		{
 			using var parent = RolloutScenarios.Create(rung);

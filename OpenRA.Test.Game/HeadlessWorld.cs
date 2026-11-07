@@ -159,6 +159,17 @@ namespace OpenRA.Test
 		}
 
 		/// <summary>
+		/// The UID of a named, available map, for the rungs that override the deterministic pick (docs/2-plan.md §3,
+		/// map pinning). Fails rather than falling back: a rung on the wrong map is not the rung it claims to be.
+		/// </summary>
+		public static string MapUidByTitle(string title)
+		{
+			var match = ModData.MapCache.FirstOrDefault(p => p.Status == MapStatus.Available && p.Title == title);
+			Assert.That(match, Is.Not.Null, $"The map '{title}' is not available for the 'ra' mod.");
+			return match.Uid;
+		}
+
+		/// <summary>
 		/// Releases the shared <see cref="ModData"/>. Called once per assembly by
 		/// <see cref="HeadlessModTeardown"/>; individual fixtures must not dispose it.
 		/// </summary>
@@ -345,7 +356,10 @@ namespace OpenRA.Test
 		/// <c>OrderManager.IsReadyForNextFrame</c> requires every non-bot client's order queue to be filled,
 		/// so more than one human client would stall the sim.
 		/// </summary>
-		public static HeadlessWorld Create(int seed)
+		public static HeadlessWorld Create(int seed) => Create(seed, HeadlessMod.MapUid);
+
+		/// <summary>Builds a headless world for the map with the given UID, at the given seed. See <see cref="Create(int)"/>.</summary>
+		public static HeadlessWorld Create(int seed, string mapUid)
 		{
 			var om = new OrderManager(new EchoConnection());
 
@@ -355,7 +369,6 @@ namespace OpenRA.Test
 			// This is what lets multiple worlds coexist - e.g. concurrent MCTS rollouts on worker threads -
 			// without a shared static to clobber.
 			var modData = HeadlessMod.ModData;
-			var mapUid = HeadlessMod.MapUid;
 
 			var lobby = om.LobbyInfo;
 			lobby.GlobalSettings.RandomSeed = seed;

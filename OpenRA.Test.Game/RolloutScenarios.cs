@@ -26,11 +26,15 @@ namespace OpenRA.Test
 	/// live parent that is prepared through the full order pipeline and then left quiet, so that
 	/// <see cref="WorldForks.ForkForRollout"/> forks it the way the Monte Carlo driver does. S0 is the rung-5 two-e1 fight;
 	/// S1 is S0 with a production queue, one POWR already placed and a second one mid-build during the timed window. Idle
-	/// is a control with no combat and no production.
+	/// is a control with no combat and no production. S2 is S1 on A Nuclear Winter, with a refinery and a harvester working
+	/// the nearest ore field, and a delivery already landed before the fork.
 	/// </summary>
 	static class RolloutScenarios
 	{
-		internal enum Rung { Idle, S0, S1 }
+		internal enum Rung { Idle, S0, S1, S2 }
+
+		/// <summary>The map S2 is pinned to (docs/2-plan.md §3, map pinning; the title as in its map.yaml).</summary>
+		public const string S2MapTitle = "A Nuclear Winter";
 
 		/// <summary>The rung-5 combat seed, so S0 forks the same map and seed the headless-path benchmark used.</summary>
 		public const int CombatSeed = 0xC0FFEE;
@@ -55,6 +59,15 @@ namespace OpenRA.Test
 		/// </summary>
 		public const int ProductionAddedActors = 2;
 
+		/// <summary>S2's active-actor floor (docs/2-plan.md §3): two starting MCVs, the S1 pieces, a refinery and a harvester.</summary>
+		public const int S2ActiveFloor = 6;
+
+		/// <summary>How far from the home base the harvester's ore field may be; the refinery goes between them.</summary>
+		const int OreSearchRadius = 20;
+
+		/// <summary>Ticks allowed for the first harvester delivery to land before the fork point.</summary>
+		const int MaxDeliveryTicks = 3000;
+
 		/// <summary>Builds the parent for a rung and leaves it at the fork point, quiet (see <see cref="AssertQuiet"/>).</summary>
 		public static HeadlessWorld Create(Rung rung)
 		{
@@ -65,20 +78,72 @@ namespace OpenRA.Test
 				return idle;
 			}
 
-			var w = HeadlessWorld.Create(CombatSeed);
+			var w = rung == Rung.S2
+				? HeadlessWorld.Create(CombatSeed, HeadlessMod.MapUidByTitle(S2MapTitle))
+				: HeadlessWorld.Create(CombatSeed);
 
 			// The POWR is built and placed before the fight is set up, because building it takes thousands of ticks and a
 			// fight set up first would be over by the fork point. The mid-build item is queued last, at the fork point.
-			if (rung == Rung.S1)
+			if (rung is Rung.S1 or Rung.S2)
 				PlaceFirstPowr(w);
+
+			// The harvester's first delivery lands before the fight is set up, so the fork is taken while the harvester
+			// is working, not while it waits on a fight that a long delivery would outlast.
+			if (rung == Rung.S2)
+				PlaceHarvestingSetup(w);
 
 			SetUpCombat(w);
 
-			if (rung == Rung.S1)
+			if (rung is Rung.S1 or Rung.S2)
 				QueueMidBuildPowr(w);
+
+			if (rung == Rung.S2)
+				Assert.That(ActiveActorCount(w.World), Is.GreaterThanOrEqualTo(S2ActiveFloor),
+					$"S2's active-actor floor is {S2ActiveFloor}; observed {ActiveActorCount(w.World)}: {ActiveComposition(w.World)}.");
 
 			return w;
 		}
+
+		/// <summary>
+		/// Places a refinery between the home base and the nearest ore, and a harvester on that ore, then ticks until the
+		/// first delivery raises the player's Earned. The refinery and harvester are created directly: the rung is about
+		/// their activity, not the cost of building them. Asserts assumption A2: the ore is in reach of a buildable refinery
+		/// spot, and a delivery actually occurs headlessly.
+		/// </summary>
+		static void PlaceHarvestingSetup(HeadlessWorld w)
+		{
+			var home = w.LocalPlayer.HomeLocation;
+			var ore = NearestOre(w.World, home, OreSearchRadius);
+			Assert.That(ore, Is.Not.Null, $"A2: no ore within {OreSearchRadius} cells of the home base on '{w.World.Map.Title}'.");
+
+			var refinery = w.CreateActor("proc", w.FindClearArea(new CPos((home.X + ore.Value.X) / 2, (home.Y + ore.Value.Y) / 2), 3, 3));
+			w.CreateActor("harv", w.FindClearArea(ore.Value, 1, 1));
+
+			var earnedBefore = Earned(w.LocalPlayer);
+			var ticksBefore = w.TicksAdvanced;
+			Assert.That(w.TickUntil(() => Earned(w.LocalPlayer) > earnedBefore, MaxDeliveryTicks), Is.Not.Null,
+				$"A2: no harvester delivery landed within {MaxDeliveryTicks} ticks of the refinery at {refinery.Location}.");
+
+			var distance = Math.Max(Math.Abs(ore.Value.X - home.X), Math.Abs(ore.Value.Y - home.Y));
+			TestContext.Progress.WriteLine($"  A2: ore at {ore.Value}, {distance} cells from home {home}; refinery at {refinery.Location}; " +
+				$"first delivery Earned {earnedBefore} -> {Earned(w.LocalPlayer)} after {w.TicksAdvanced - ticksBefore} ticks.");
+		}
+
+		/// <summary>The nearest cell, searching outward from <paramref name="near"/>, that holds a resource.</summary>
+		static CPos? NearestOre(World world, CPos near, int radius)
+		{
+			var map = world.Map;
+			for (var r = 0; r <= radius; r++)
+				foreach (var cell in Around(near, r))
+					if (map.Contains(cell) && map.Resources[cell.ToMPos(map)].Type != 0)
+						return cell;
+
+			return null;
+		}
+
+		/// <summary>The player's Earned counter, which rises only when a harvester delivers. Read by reflection: PlayerResources is in OpenRA.Mods.Common.</summary>
+		static int Earned(Player player) =>
+			(int)Field(player.PlayerActor.TraitsImplementing<object>().First(t => t.GetType().Name == "PlayerResources"), "Earned");
 
 		/// <summary>
 		/// The player-owned actors a rung is about: every in-world actor of a playable player, except the player actors
@@ -131,7 +196,7 @@ namespace OpenRA.Test
 			AssertNoOrders((IEnumerable)Field(om.Connection, "immediateOrders"), "an immediate order");
 			AssertNoOrders((IEnumerable)Field(om.Connection, "orders"), "a queued order packet");
 
-			return $"preconditions: rung={rung} map={HeadlessMod.MapUid} parentTick={world.WorldTick} paused=false " +
+			return $"preconditions: rung={rung} map={world.Map.Uid} parentTick={world.WorldTick} paused=false " +
 				"frameEndTasks=0 localOrders=0 queuedOrders=0 immediateOrders=0";
 		}
 
