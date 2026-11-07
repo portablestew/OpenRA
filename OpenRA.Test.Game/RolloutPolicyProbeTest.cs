@@ -19,7 +19,7 @@ namespace OpenRA.Test
 {
 	/// <summary>
 	/// Cycle 2 probe (docs/2-plan.md step 5.2): the share-policy path of <see cref="ObjectGraphCloner"/>. The population is
-	/// the real call sequence of the S1 clone: every <c>ShareLiveAsset</c> call the production clone makes, recorded by the
+	/// the real call sequence of the rung's clone (S1 and S4): every <c>ShareLiveAsset</c> call the production clone makes, recorded by the
 	/// mirror walk in <see cref="RolloutFieldCopyProbeTest"/> (the mirror's registration count is checked against the
 	/// production cloner's count there). Shape A calls the production policy once per value. Shape B answers from a
 	/// per-runtime-type memo, filled from the same policy. The memo is correct only if the policy's answer depends on the
@@ -97,10 +97,10 @@ namespace OpenRA.Test
 			}
 
 			TestContext.Progress.WriteLine(string.Empty);
-			TestContext.Progress.WriteLine($"== Cycle 2 probe: share policy, per call (production) vs per-type memo (rung {rung}, Release floor) ==");
+			TestContext.Progress.WriteLine($"== Cycle 2 probe: share policy, production ShareLiveAsset (memoized since 1ba71375b6) vs per-type memo (rung {rung}, Release floor) ==");
 			TestContext.Progress.WriteLine($"  calls per clone (recorded from the production clone's policy path): {calls}; distinct runtime types: {memo.Count}; shared (policy true): {shared}");
 			TestContext.Progress.WriteLine($"  memo correctness: mismatches={mismatches} over {calls} calls");
-			TestContext.Progress.WriteLine($"  shape A per-call ShareLiveAsset ({Passes} passes): mean {callMs.Average(),9:F3} ms, min {callMs.Min(),9:F3} ms");
+			TestContext.Progress.WriteLine($"  shape A production ShareLiveAsset (memoized since 1ba71375b6, {Passes} passes): mean {callMs.Average(),9:F3} ms, min {callMs.Min(),9:F3} ms");
 			TestContext.Progress.WriteLine($"  shape B per-type memo, warm ({Passes} passes):      mean {memoMs.Average(),9:F3} ms, min {memoMs.Min(),9:F3} ms");
 			TestContext.Progress.WriteLine($"  ratio A/B: mean {callMs.Average() / memoMs.Average(),6:F2}x, min {callMs.Min() / memoMs.Min(),6:F2}x");
 			TestContext.Progress.WriteLine($"  production F ForkForRollout on the same world, 30 warm-up forks then {forkMs.Count} samples: mean {forkMs.Average(),9:F3} ms, min {forkMs.Min(),9:F3} ms");

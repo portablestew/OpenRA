@@ -19,7 +19,7 @@ namespace OpenRA.Test
 {
 	/// <summary>
 	/// The Monte Carlo rollout harness (docs/2-plan.md §2–§4): the production fork and the rollout tick, measured on the
-	/// scenario rungs Idle, S0, S1 and S2. F is one <see cref="WorldForks.ForkForRollout"/> call. T is the bare
+	/// scenario rungs Idle, S0, S1, S2, S3 and S4. F is one <see cref="WorldForks.ForkForRollout"/> call. T is the bare
 	/// <c>World.Tick()</c> the evaluator runs, inside a rollout scope over the production horizon. Each rung is asserted
 	/// against its active-actor target before anything is timed, and every timed region is free of sync hashes and of
 	/// vitality reads.

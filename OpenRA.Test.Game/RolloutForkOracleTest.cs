@@ -22,7 +22,7 @@ namespace OpenRA.Test
 	/// through the order pipeline, because that would drive the parent's pipeline a second time. The fork's ticks run inside
 	/// a rollout scope, as production's do, and the parent's ticks run outside it.
 	/// <para>
-	/// The oracle runs in the default suite and covers the idle control plus every landed rung (S0, S1, S2, S3), so each rung's
+	/// The oracle runs in the default suite and covers the idle control plus every landed rung (S0, S1, S2, S3, S4), so each rung's
 	/// state is held to the same faithfulness bar as the one the benchmark times.
 	/// </para>
 	/// </summary>
