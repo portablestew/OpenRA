@@ -19,7 +19,7 @@ namespace OpenRA.Test
 {
 	/// <summary>
 	/// The Monte Carlo rollout harness (docs/2-plan.md §2–§4): the production fork and the rollout tick, measured on the
-	/// scenario rungs S0 and S1. F is one <see cref="WorldForks.ForkForRollout"/> call. T is the bare
+	/// scenario rungs Idle, S0 and S1. F is one <see cref="WorldForks.ForkForRollout"/> call. T is the bare
 	/// <c>World.Tick()</c> the evaluator runs, inside a rollout scope over the production horizon. Each rung is asserted
 	/// against its active-actor target before anything is timed, and every timed region is free of sync hashes and of
 	/// vitality reads.
@@ -59,6 +59,7 @@ namespace OpenRA.Test
 			"build-and-run.ps1 -Tests -Filter \"FullyQualifiedName~RolloutForkBenchmarkTest\"")]
 		public void ForkAndRolloutTickPerRung()
 		{
+			Measure(RolloutScenarios.Rung.Idle);
 			var s0 = Measure(RolloutScenarios.Rung.S0);
 			var s1 = Measure(RolloutScenarios.Rung.S1);
 
@@ -193,7 +194,9 @@ namespace OpenRA.Test
 #endif
 			var runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
 			var pgo = Environment.GetEnvironmentVariable("DOTNET_TieredPGO") ?? "unset (runtime default)";
-			return $"configuration={Configuration} runtime={runtime} serverGC={System.Runtime.GCSettings.IsServerGC} DOTNET_TieredPGO={pgo}";
+			var tiered = Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") ?? "unset (runtime default)";
+			return $"configuration={Configuration} runtime={runtime} serverGC={System.Runtime.GCSettings.IsServerGC} " +
+				$"DOTNET_TieredPGO={pgo} DOTNET_TieredCompilation={tiered} processors={Environment.ProcessorCount}";
 		}
 
 		static void Report(RungResult r, RolloutScenarios.Rung rung)
