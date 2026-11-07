@@ -63,6 +63,7 @@ namespace OpenRA.Test
 			var s0 = Measure(RolloutScenarios.Rung.S0);
 			var s1 = Measure(RolloutScenarios.Rung.S1);
 			Measure(RolloutScenarios.Rung.S2);
+			Measure(RolloutScenarios.Rung.S3);
 
 			Assert.That(s1.Active, Is.GreaterThanOrEqualTo(s0.Active + RolloutScenarios.ProductionAddedActors),
 				"S1 must add its queue host and its placed POWR to S0's active actors (plan §3).");
@@ -177,7 +178,7 @@ namespace OpenRA.Test
 			Assert.That(RolloutScenarios.ActiveHealth(fork), Is.LessThan(healthBefore),
 				$"{rung}: no active HP was lost over the horizon, so the combat is not live.");
 
-			if (rung is not (RolloutScenarios.Rung.S1 or RolloutScenarios.Rung.S2))
+			if (rung is not (RolloutScenarios.Rung.S1 or RolloutScenarios.Rung.S2 or RolloutScenarios.Rung.S3))
 				return;
 
 			// A POWR that finishes inside the horizon is no longer queued as mid-build, which counts as advancing: it reads as 0.
@@ -218,6 +219,7 @@ namespace OpenRA.Test
 			RolloutScenarios.Rung.S0 => $"target {S0ActiveActors}, asserted exact",
 			RolloutScenarios.Rung.S1 => $"target >= S0 + {RolloutScenarios.ProductionAddedActors}, asserted",
 			RolloutScenarios.Rung.S2 => $"target >= {RolloutScenarios.S2ActiveFloor}, asserted",
+			RolloutScenarios.Rung.S3 => $"target >= {RolloutScenarios.S3ActiveFloor}, asserted",
 			_ => "no target",
 		};
 	}

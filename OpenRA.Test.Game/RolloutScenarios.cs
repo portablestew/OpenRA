@@ -27,11 +27,12 @@ namespace OpenRA.Test
 	/// <see cref="WorldForks.ForkForRollout"/> forks it the way the Monte Carlo driver does. S0 is the rung-5 two-e1 fight;
 	/// S1 is S0 with a production queue, one POWR already placed and a second one mid-build during the timed window. Idle
 	/// is a control with no combat and no production. S2 is S1 on A Nuclear Winter, with a refinery and a harvester working
-	/// the nearest ore field, and a delivery already landed before the fork.
+	/// the nearest ore field, and a delivery already landed before the fork. S3 is S2 plus two platoons of twelve, one per
+	/// side, with the local platoon's move-then-attack orders and the enemy's attack orders in flight at the fork point.
 	/// </summary>
 	static class RolloutScenarios
 	{
-		internal enum Rung { Idle, S0, S1, S2 }
+		internal enum Rung { Idle, S0, S1, S2, S3 }
 
 		/// <summary>The map S2 is pinned to (docs/2-plan.md §3, map pinning; the title as in its map.yaml).</summary>
 		public const string S2MapTitle = "A Nuclear Winter";
@@ -68,6 +69,15 @@ namespace OpenRA.Test
 		/// <summary>Ticks allowed for the first harvester delivery to land before the fork point.</summary>
 		const int MaxDeliveryTicks = 3000;
 
+		/// <summary>S3's active-actor floor (docs/2-plan.md §3): S2's pieces plus two platoons.</summary>
+		public const int S3ActiveFloor = 30;
+
+		/// <summary>Units per platoon, one platoon per side. Two platoons add 2 x this many active actors on top of S2.</summary>
+		const int PlatoonSize = 12;
+
+		/// <summary>Ticks the platoons fight before the fork point, so their fire is under way when the parent is forked.</summary>
+		const int PlatoonTicks = 20;
+
 		/// <summary>Builds the parent for a rung and leaves it at the fork point, quiet (see <see cref="AssertQuiet"/>).</summary>
 		public static HeadlessWorld Create(Rung rung)
 		{
@@ -78,28 +88,38 @@ namespace OpenRA.Test
 				return idle;
 			}
 
-			var w = rung == Rung.S2
+			var w = rung is Rung.S2 or Rung.S3
 				? HeadlessWorld.Create(CombatSeed, HeadlessMod.MapUidByTitle(S2MapTitle))
 				: HeadlessWorld.Create(CombatSeed);
 
 			// The POWR is built and placed before the fight is set up, because building it takes thousands of ticks and a
 			// fight set up first would be over by the fork point. The mid-build item is queued last, at the fork point.
-			if (rung is Rung.S1 or Rung.S2)
+			if (rung is Rung.S1 or Rung.S2 or Rung.S3)
 				PlaceFirstPowr(w);
 
 			// The harvester's first delivery lands before the fight is set up, so the fork is taken while the harvester
 			// is working, not while it waits on a fight that a long delivery would outlast.
-			if (rung == Rung.S2)
+			if (rung is Rung.S2 or Rung.S3)
 				PlaceHarvestingSetup(w);
 
-			SetUpCombat(w);
+			var (mineCell, theirsCell) = SetUpCombat(w);
 
-			if (rung is Rung.S1 or Rung.S2)
+			var platoons = rung == Rung.S3 ? SetUpPlatoons(w, mineCell, theirsCell) : default;
+			var healthBefore = ActiveHealth(w.World);
+			var ticksBefore = w.TicksAdvanced;
+			if (rung == Rung.S3)
+				w.Tick(PlatoonTicks);
+
+			if (rung is Rung.S1 or Rung.S2 or Rung.S3)
 				QueueMidBuildPowr(w);
 
-			if (rung == Rung.S2)
-				Assert.That(ActiveActorCount(w.World), Is.GreaterThanOrEqualTo(S2ActiveFloor),
-					$"S2's active-actor floor is {S2ActiveFloor}; observed {ActiveActorCount(w.World)}: {ActiveComposition(w.World)}.");
+			if (rung == Rung.S3)
+				AssertPlatoonWindow(w, healthBefore, ticksBefore, platoons);
+
+			var floor = rung switch { Rung.S2 => S2ActiveFloor, Rung.S3 => S3ActiveFloor, _ => 0 };
+			if (floor > 0)
+				Assert.That(ActiveActorCount(w.World), Is.GreaterThanOrEqualTo(floor),
+					$"{rung}'s active-actor floor is {floor}; observed {ActiveActorCount(w.World)}: {ActiveComposition(w.World)}.");
 
 			return w;
 		}
@@ -210,7 +230,7 @@ namespace OpenRA.Test
 			}
 		}
 
-		static void SetUpCombat(HeadlessWorld w)
+		static (CPos Mine, CPos Theirs) SetUpCombat(HeadlessWorld w)
 		{
 			Assert.That(w.EnemyPlayer, Is.Not.Null,
 				"The selected map has only one playable slot, so there is no hostile player to fight.");
@@ -224,6 +244,49 @@ namespace OpenRA.Test
 			w.CreateActor("e1", theirsCell, w.EnemyPlayer);
 
 			w.Tick(TicksBeforeFork);
+			return (mineCell, theirsCell);
+		}
+
+		/// <summary>
+		/// Two platoons, one per side, around the duel's cells. The local platoon moves to the enemy's line and then attacks;
+		/// the enemy platoon attacks at once. The local platoon's orders go through the order pipeline. The enemy is a bot
+		/// client, so its orders are resolved on the actors directly, between ticks, as the Monte Carlo evaluator resolves
+		/// candidate orders on forks.
+		/// </summary>
+		static (List<Actor> Mine, List<Actor> Theirs) SetUpPlatoons(HeadlessWorld w, CPos mineCell, CPos theirsCell)
+		{
+			var mine = new List<Actor>(PlatoonSize);
+			var theirs = new List<Actor>(PlatoonSize);
+			for (var i = 0; i < PlatoonSize; i++)
+			{
+				mine.Add(w.CreateActor("e1", w.FindClearArea(mineCell, 1, 1)));
+				theirs.Add(w.CreateActor("e1", w.FindClearArea(theirsCell, 1, 1), w.EnemyPlayer));
+			}
+
+			for (var i = 0; i < PlatoonSize; i++)
+			{
+				w.IssueMoveOrder(mine[i], theirsCell);
+				w.IssueOrder(new Order("Attack", mine[i], Target.FromActor(theirs[i]), true));
+				theirs[i].ResolveOrder(new Order("Attack", theirs[i], Target.FromActor(mine[i]), false));
+			}
+
+			return (mine, theirs);
+		}
+
+		/// <summary>
+		/// Asserts that the platoon window was live: active HP fell from the moment the platoons were ordered to the fork point,
+		/// and at least one platoon unit still holds an order there. Prints the window so the record carries the numbers.
+		/// </summary>
+		static void AssertPlatoonWindow(HeadlessWorld w, int healthBefore, int ticksBefore,
+			(List<Actor> Mine, List<Actor> Theirs) platoons)
+		{
+			var healthAfter = ActiveHealth(w.World);
+			var units = platoons.Mine.Concat(platoons.Theirs).ToList();
+			var inFlight = units.Count(a => a.IsInWorld && !a.IsDead && !a.IsIdle);
+			TestContext.Progress.WriteLine($"  S3 window: active HP {healthBefore} -> {healthAfter} over {w.TicksAdvanced - ticksBefore} ticks; " +
+				$"platoon units holding an order at the fork point: {inFlight} of {units.Count}.");
+			Assert.That(healthAfter, Is.LessThan(healthBefore), "S3: no active HP was lost in the platoon window, so the combat is not live.");
+			Assert.That(inFlight, Is.GreaterThan(0), "S3: no platoon unit holds an order at the fork point.");
 		}
 
 		/// <summary>
