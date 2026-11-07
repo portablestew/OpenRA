@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using NUnit.Framework;
+using OpenRA.Traits;
 
 namespace OpenRA.Test
 {
@@ -29,6 +30,7 @@ namespace OpenRA.Test
 		const string Infantry = "e1";
 		const string Satellite = "atek";
 		const string CrateActor = "moneycrate";
+		const string Structure = "powr";
 
 		/// <summary>Ticks to let the map settle, and visibility and the satellite update.</summary>
 		const int SettleTicks = 5;
@@ -486,6 +488,138 @@ namespace OpenRA.Test
 			Assert.That(summary.GetProperty("radius").GetInt32(), Is.EqualTo(1));
 			Assert.That(summary.GetProperty("cells").GetInt32(), Is.EqualTo(Covered(hw, home, 1).Count()),
 				"A radius of one covers the point and its orthogonal neighbours.");
+		}
+
+		/// <summary>The look row of an actor, or null when the reply does not list it.</summary>
+		static JsonElement? ActorRow(JsonDocument doc, uint id)
+		{
+			var rows = doc.RootElement.GetProperty("actors").EnumerateArray()
+				.Where(a => a.GetProperty("id").GetUInt32() == id).ToArray();
+			return rows.Length == 0 ? null : rows[0];
+		}
+
+		static bool IsCell(JsonElement row, CPos cell)
+		{
+			var c = row.GetProperty("cell");
+			return c[0].GetInt32() == cell.X && c[1].GetInt32() == cell.Y;
+		}
+
+		[TestCase(TestName = "A fogged enemy structure's look row reports its last-seen cell and hp, and its live values once seen again")]
+		public void FoggedStructureRowReportsItsSnapshot()
+		{
+			using var hw = HeadlessWorld.Create(Seed);
+			var local = hw.LocalPlayer;
+			var enemy = hw.EnemyPlayer;
+			hw.Tick(SettleTicks);
+
+			var area = hw.FindClearArea(enemy.HomeLocation, 3, 3);
+			var target = hw.CreateActor(Structure, area, enemy);
+			var scout = hw.CreateActor(Infantry, area + new CVec(3, 0));
+			hw.Tick(SettleTicks);
+			Assert.That(local.Shroud.IsVisible(target.CenterPosition), Is.True, "Precondition: the scout should make the structure visible.");
+
+			var id = target.ActorID;
+			var health = target.TraitOrDefault<IHealth>();
+			var seenHp = health.HP;
+			var seenCell = target.Location;
+
+			scout.Dispose();
+			hw.Tick(SettleTicks);
+			Assert.That(local.Shroud.IsVisible(target.CenterPosition), Is.False, "Precondition: the structure should be fogged again.");
+
+			var attacker = hw.CreateActor(Infantry, hw.FindClearArea(area, 2, 2, 12), enemy);
+			health.InflictDamage(target, attacker, new Damage(health.MaxHP * 3 / 4), true);
+			hw.Tick(SettleTicks);
+			Assert.That(target.TraitOrDefault<IHealth>().HP, Is.LessThan(seenHp), "Premise: the structure took damage while fogged.");
+
+			using (var fogged = Look(Points(seenCell)))
+			{
+				var row = ActorRow(fogged, id);
+				Assert.That(row, Is.Not.Null, "A fogged structure with a snapshot is in look.");
+				Assert.That(row.Value.GetProperty("hp").GetInt32(), Is.EqualTo(seenHp),
+					"A fogged structure's look row reports the hp it had when last seen, not its live hp.");
+				Assert.That(IsCell(row.Value, seenCell), Is.True, "A fogged structure's look row reports the cell it had when last seen.");
+			}
+
+			var rescout = hw.CreateActor(Infantry, area + new CVec(3, 0));
+			hw.Tick(SettleTicks);
+			Assert.That(local.Shroud.IsVisible(target.CenterPosition), Is.True, "Precondition: the re-scout should make the structure visible.");
+
+			var liveHp = target.TraitOrDefault<IHealth>().HP;
+			Assert.That(liveHp, Is.LessThan(seenHp), "Premise: the live hp is below the last-seen hp.");
+			using (var reseen = Look(Points(seenCell)))
+			{
+				var row = ActorRow(reseen, id);
+				Assert.That(row, Is.Not.Null, "A re-seen structure is in look.");
+				Assert.That(row.Value.GetProperty("hp").GetInt32(), Is.EqualTo(liveHp), "Once seen again, the look row reports the live hp.");
+			}
+
+			Assert.That(rescout.IsDead, Is.False, "Precondition: the re-scout is alive.");
+		}
+
+		[TestCase(TestName = "A structure destroyed out of sight stays in look until its cell is seen again, as the engine keeps its snapshot")]
+		public void DestroyedOutOfSightStaysInLookUntilRescouted()
+		{
+			using var hw = HeadlessWorld.Create(Seed);
+			var local = hw.LocalPlayer;
+			var enemy = hw.EnemyPlayer;
+			hw.Tick(SettleTicks);
+
+			var area = hw.FindClearArea(enemy.HomeLocation, 3, 3);
+			var target = hw.CreateActor(Structure, area, enemy);
+			var scout = hw.CreateActor(Infantry, area + new CVec(3, 0));
+			hw.Tick(SettleTicks);
+			Assert.That(local.Shroud.IsVisible(target.CenterPosition), Is.True, "Precondition: the scout should make the structure visible.");
+
+			var id = target.ActorID;
+			var seenHp = target.TraitOrDefault<IHealth>().HP;
+			var seenCell = target.Location;
+
+			scout.Dispose();
+			hw.Tick(SettleTicks);
+			Assert.That(local.Shroud.IsVisible(target.CenterPosition), Is.False, "Precondition: the structure should be fogged.");
+
+			target.Kill(target);
+			hw.Tick(SettleTicks);
+			Assert.That(target.IsDead, Is.True, "Premise: the structure is destroyed.");
+			Assert.That(local.Shroud.IsVisible(target.CenterPosition), Is.False, "Premise: the death happened out of sight.");
+
+			var layer = local.PlayerActor.TraitOrDefault<FrozenActorLayer>();
+			Assert.That(layer.FromID(id) is { IsValid: true }, Is.True, "Premise: the engine keeps the snapshot of a structure destroyed out of sight.");
+
+			using (var dead = Look(Points(seenCell)))
+			{
+				var row = ActorRow(dead, id);
+				Assert.That(row, Is.Not.Null, "A structure destroyed out of sight stays in look while its snapshot is held.");
+				Assert.That(row.Value.GetProperty("hp").GetInt32(), Is.EqualTo(seenHp), "The destroyed structure's look row reports the hp it had when last seen.");
+				Assert.That(IsCell(row.Value, seenCell), Is.True, "The destroyed structure's look row reports the cell it had when last seen.");
+			}
+
+			var rescout = hw.CreateActor(Infantry, area + new CVec(3, 0));
+			hw.Tick(SettleTicks);
+			Assert.That(local.Shroud.IsVisible(seenCell.ToMPos(hw.World.Map)), Is.True, "Premise: the re-scout sees the cell.");
+			Assert.That(layer.FromID(id), Is.Null, "The engine removes a dead entry once its cell is seen again.");
+
+			using var after = Look(Points(seenCell));
+			Assert.That(ActorRow(after, id), Is.Null, "Once its cell is seen again, the destroyed structure is no longer in look.");
+			Assert.That(rescout.IsDead, Is.False, "Precondition: the re-scout is alive.");
+		}
+
+		[TestCase(TestName = "A visible enemy husk is left out of look, as the banner says husks are")]
+		public void EnemyHuskIsNotInLook()
+		{
+			using var hw = HeadlessWorld.Create(Seed);
+			var local = hw.LocalPlayer;
+			hw.Tick(SettleTicks);
+
+			var cell = hw.FindClearArea(local.HomeLocation, 3, 3);
+			var husk = hw.CreateActor("3TNK.Husk", cell, hw.EnemyPlayer);
+			hw.Tick(SettleTicks);
+			Assert.That(local.Shroud.IsVisible(husk.CenterPosition), Is.True, "Precondition: the enemy husk should be visible.");
+			Assert.That(Known(husk, local), Is.True, "Premise: the husk is known, so only the husk rule keeps it out of look.");
+
+			using var response = Look(Points(husk.Location));
+			Assert.That(ActorRow(response, husk.ActorID), Is.Null, "A visible husk must not be an actor of look.");
 		}
 	}
 }

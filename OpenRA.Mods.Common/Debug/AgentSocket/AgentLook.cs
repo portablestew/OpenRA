@@ -61,8 +61,8 @@ namespace OpenRA.Mods.Common.AgentSocket
 	public sealed record LookV1(bool Ok, string Cmd, object[] Cells, object[] Actors, LookSummaryV1[] Summary);
 
 	/// <summary>
-	/// The look command (P2.8, 9.4). It returns the k nearest actors to each reference point, regardless of owner, under the fog policy
-	/// (AgentFog.Known; the observer's own actors always count). Points share the k: each takes its nearest unclaimed actor in turn, so
+	/// The look command (P2.8, 9.4). It returns the k nearest actors to each reference point, regardless of owner, as the observer is
+	/// shown them (AgentObservation.Known: the fog policy, and the cell and hp a fogged structure's snapshot holds). Points share the k: each takes its nearest unclaimed actor in turn, so
 	/// every point gets a fair share and no actor is listed twice. Scenery is left out, as in the state, but a crate is not scenery to
 	/// this command: it is a collectable the observer can act on, so a known crate is listed like any other actor. Each looked-at cell
 	/// reports its terrain type and whether a construction yard can stand on it, and a resource cell adds its resource and density. Each
@@ -143,32 +143,29 @@ namespace OpenRA.Mods.Common.AgentSocket
 				if (!world.Map.Contains(p))
 					throw new InvalidOperationException($"the point {p.X},{p.Y} is not on the map");
 
-			var candidates = world.Actors
-				.Where(a => a.OccupiesSpace != null && !a.IsDead && (!AgentStateDump.IsScenery(a) || IsCrate(a))
-					&& (a.Owner == observer || AgentFog.Known(a, observer)))
-				.ToArray();
+			var candidates = AgentObservation.Known(world, observer, keepCrates: true).ToArray();
 
 			var centers = request.Points.Select(world.Map.CenterOfCell).ToArray();
 			var nearest = centers.Select(c => candidates
-				.OrderBy(a => (a.CenterPosition - c).Length).ThenBy(a => a.ActorID).ToArray()).ToArray();
+				.OrderBy(a => (a.Center - c).Length).ThenBy(a => a.Id).ToArray()).ToArray();
 
 			// Round robin: each point claims its nearest unclaimed actor in turn, until k are claimed or the candidates run out.
 			var next = new int[request.Points.Length];
 			var claimed = new HashSet<uint>();
-			var picks = new List<(Actor Actor, int Point)>();
+			var picks = new List<(ObservedActor Actor, int Point)>();
 			while (picks.Count < request.K)
 			{
 				var progressed = false;
 				for (var i = 0; i < request.Points.Length && picks.Count < request.K; i++)
 				{
-					while (next[i] < nearest[i].Length && claimed.Contains(nearest[i][next[i]].ActorID))
+					while (next[i] < nearest[i].Length && claimed.Contains(nearest[i][next[i]].Id))
 						next[i]++;
 
 					if (next[i] == nearest[i].Length)
 						continue;
 
 					var actor = nearest[i][next[i]++];
-					claimed.Add(actor.ActorID);
+					claimed.Add(actor.Id);
 					picks.Add((actor, i));
 					progressed = true;
 				}
@@ -178,11 +175,11 @@ namespace OpenRA.Mods.Common.AgentSocket
 			}
 
 			var actors = picks.Select(pick => request.Reference
-				? (object)new LookNearActorV1(pick.Actor.ActorID, pick.Actor.Info.Name, pick.Actor.Owner.PlayerName,
-					[pick.Actor.Location.X, pick.Actor.Location.Y], pick.Actor.TraitOrDefault<IHealth>()?.HP,
-					(pick.Actor.CenterPosition - centers[pick.Point]).Length, [request.Points[pick.Point].X, request.Points[pick.Point].Y])
-				: new LookActorV1(pick.Actor.ActorID, pick.Actor.Info.Name, pick.Actor.Owner.PlayerName,
-					[pick.Actor.Location.X, pick.Actor.Location.Y], pick.Actor.TraitOrDefault<IHealth>()?.HP))
+				? (object)new LookNearActorV1(pick.Actor.Id, pick.Actor.Info.Name, pick.Actor.Owner.PlayerName,
+					[pick.Actor.Cell.X, pick.Actor.Cell.Y], pick.Actor.Hp,
+					(pick.Actor.Center - centers[pick.Point]).Length, [request.Points[pick.Point].X, request.Points[pick.Point].Y])
+				: new LookActorV1(pick.Actor.Id, pick.Actor.Info.Name, pick.Actor.Owner.PlayerName,
+					[pick.Actor.Cell.X, pick.Actor.Cell.Y], pick.Actor.Hp))
 				.ToArray();
 
 			var cells = request.Points.Select(p => Cell(world, p)).ToArray();
@@ -292,12 +289,6 @@ namespace OpenRA.Mods.Common.AgentSocket
 
 			var categories = a.Info.TraitInfos<MapEditorDataInfo>().SelectMany(i => i.Categories).ToArray();
 			return categories.Length > 0 ? categories[0] : "occupant";
-		}
-
-		/// <summary>True for a crate, which the scenery rule would otherwise swallow: a collectable, not a map prop.</summary>
-		static bool IsCrate(Actor a)
-		{
-			return a.Info.HasTraitInfo<CrateInfo>();
 		}
 
 		/// <summary>A class's running total: how many cells, and the nearest one.</summary>

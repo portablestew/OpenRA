@@ -21,6 +21,7 @@ namespace OpenRA.Mods.Common.AgentSocket
 	/// One known enemy in the state's threats (P2.7). Cell is the top-left cell. AttackTarget is the friendly this threat hit most
 	/// recently, or null. Heading is the 8-way direction the threat faces. Bearing is the 8-way direction from the closest friendly
 	/// toward the threat. FriendlyId and Distance name that closest friendly, and Distance is in world units (1024 per cell).
+	/// A threat read from a FrozenUnderFog snapshot has the cell and hp the snapshot held, and no heading.
 	/// </summary>
 	public sealed record ThreatV1(uint Id, string Type, int[] Cell, int? Hp, uint? AttackTarget, string Heading, string Bearing,
 		uint FriendlyId, int Distance);
@@ -29,7 +30,8 @@ namespace OpenRA.Mods.Common.AgentSocket
 	/// The threat list (P2.7): the top known enemies by standoff, at most three of each type and fifteen in all. Standoff is the least,
 	/// over the local player's armed friendlies, of the distance less that friendly's weapon range against the threat, so an artillery
 	/// unit in range scores lower than a nearer short-range one. A threat with no weapon against any friendly has no standoff and sorts
-	/// last. A friendly that a threat hit recently is bumped to the front (AgentRecentDamage). Known enemies come from AgentFog.Known.
+	/// last. A threat read from a snapshot has no live weapon to measure, so it sorts last too. A friendly that a threat hit recently
+	/// is bumped to the front (AgentRecentDamage). Known enemies come from AgentObservation.
 	/// </summary>
 	public static class AgentThreats
 	{
@@ -51,20 +53,21 @@ namespace OpenRA.Mods.Common.AgentSocket
 			if (friendlies.Length == 0)
 				return [];
 
-			var threats = world.Actors
-				.Where(a => a.OccupiesSpace != null && !a.IsDead && a.Owner != null
-					&& observer.RelationshipWith(a.Owner) == PlayerRelationship.Enemy
-					&& !AgentStateDump.IsScenery(a) && !AgentStateDump.IsHusk(a) && AgentFog.Known(a, observer))
+			var threats = AgentObservation.Known(world, observer)
+				.Where(o => o.Owner != null && observer.RelationshipWith(o.Owner) == PlayerRelationship.Enemy)
 				.ToArray();
 
 			// The range of a threat type against a friendly is cached for this list, so each pair is measured once.
 			var ranges = new Dictionary<(string Type, uint Friendly), int>();
-			int RangeOf(Actor threat, Actor friendly)
+			int RangeOf(ObservedActor threat, Actor friendly)
 			{
+				if (threat.Live == null)
+					return 0;
+
 				if (!ranges.TryGetValue((threat.Info.Name, friendly.ActorID), out var range))
 				{
 					range = 0;
-					foreach (var attack in threat.TraitsImplementing<AttackBase>())
+					foreach (var attack in threat.Live.TraitsImplementing<AttackBase>())
 						if (!attack.IsTraitDisabled)
 							range = Math.Max(range, attack.GetMaximumRangeVersusTarget(Target.FromActor(friendly)).Length);
 
@@ -76,14 +79,14 @@ namespace OpenRA.Mods.Common.AgentSocket
 
 			var scored = threats.Select(threat =>
 			{
-				var nearest = friendlies.MinBy(f => Distance(f, threat));
-				var distance = Distance(nearest, threat);
+				var nearest = friendlies.MinBy(f => Distance(f, threat.Center));
+				var distance = Distance(nearest, threat.Center);
 
 				// Standoff counts only the friendlies this threat can hit: those inside its weapon range, not every friendly.
 				var armed = friendlies.Where(f => RangeOf(threat, f) > 0).ToArray();
-				var standoff = armed.Length == 0 ? long.MaxValue : armed.Min(f => (long)Distance(f, threat) - RangeOf(threat, f));
+				var standoff = armed.Length == 0 ? long.MaxValue : armed.Min(f => (long)Distance(f, threat.Center) - RangeOf(threat, f));
 
-				var recent = AgentRecentDamage.RecentVictim(world, threat.ActorID);
+				var recent = AgentRecentDamage.RecentVictim(world, threat.Id);
 				var bump = recent != null && friendlies.Any(f => f.ActorID == recent);
 
 				return (Threat: threat, Nearest: nearest, Distance: distance, Standoff: standoff, Bump: bump, Target: recent);
@@ -91,7 +94,7 @@ namespace OpenRA.Mods.Common.AgentSocket
 			.OrderByDescending(s => s.Bump)
 			.ThenBy(s => s.Standoff)
 			.ThenBy(s => s.Distance)
-			.ThenBy(s => s.Threat.ActorID);
+			.ThenBy(s => s.Threat.Id);
 
 			var perType = new Dictionary<string, int>();
 			var list = new List<ThreatV1>();
@@ -111,16 +114,16 @@ namespace OpenRA.Mods.Common.AgentSocket
 			return list.ToArray();
 		}
 
-		static ThreatV1 Entry(Actor threat, Actor nearest, int distance, uint? attackTarget)
+		static ThreatV1 Entry(ObservedActor threat, Actor nearest, int distance, uint? attackTarget)
 		{
-			return new ThreatV1(threat.ActorID, threat.Info.Name, [threat.Location.X, threat.Location.Y],
-				threat.TraitOrDefault<IHealth>()?.HP, attackTarget, Heading(threat), AgentBearing.Of(nearest.CenterPosition, threat.CenterPosition),
+			return new ThreatV1(threat.Id, threat.Info.Name, [threat.Cell.X, threat.Cell.Y], threat.Hp, attackTarget,
+				threat.Live == null ? null : Heading(threat.Live), AgentBearing.Of(nearest.CenterPosition, threat.Center),
 				nearest.ActorID, distance);
 		}
 
-		static int Distance(Actor from, Actor to)
+		static int Distance(Actor from, WPos to)
 		{
-			return (to.CenterPosition - from.CenterPosition).Length;
+			return (to - from.CenterPosition).Length;
 		}
 
 		/// <summary>

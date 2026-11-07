@@ -71,9 +71,11 @@ namespace OpenRA.Mods.Common.AgentSocket
 	/// Cell is the top-left cell. Facing is WAngle.Angle (1024 per turn). Hp and MaxHp are null for an actor without IHealth.
 	/// Damage is the DamageState name, and is omitted while the actor is at full health. Activity is the class name of the current
 	/// activity, and is omitted when there is none. The row carries no centre position: cell is the location.
+	/// A row read from a FrozenUnderFog snapshot (a structure of another player that is fogged) has the cell, hp and damage state the
+	/// snapshot held. Its facing, max_hp, idle and activity are null, since the snapshot does not hold them.
 	/// </summary>
 	public sealed record UnitV1(uint Id, string Type, string Owner, int[] Cell, int? Facing, int? Hp, int? MaxHp,
-		[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string Damage, bool Idle,
+		[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string Damage, bool? Idle,
 		[property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string Activity);
 
 	/// <summary>
@@ -147,9 +149,9 @@ namespace OpenRA.Mods.Common.AgentSocket
 		/// </summary>
 		static object[] OwnUnits(World world, Player observer)
 		{
-			return StateActors(world, observer).Where(a => a.Owner == observer)
-				.OrderBy(a => a.ActorID)
-				.Select(a => UnitRow(a, observer))
+			return AgentObservation.Known(world, observer).Where(o => o.Owner == observer)
+				.OrderBy(o => o.Id)
+				.Select(o => UnitRow(o, observer))
 				.ToArray();
 		}
 
@@ -165,8 +167,8 @@ namespace OpenRA.Mods.Common.AgentSocket
 			if (observer == null)
 				return null;
 
-			return StateActors(world, observer).Where(a => a.Owner != null)
-				.GroupBy(a => a.Owner.PlayerName)
+			return AgentObservation.Known(world, observer).Where(o => o.Owner != null)
+				.GroupBy(o => o.Owner.PlayerName)
 				.OrderBy(g => g.Key, StringComparer.Ordinal)
 				.ToDictionary(g => g.Key, g => g.Count());
 		}
@@ -204,7 +206,7 @@ namespace OpenRA.Mods.Common.AgentSocket
 				.Where(a => a.OccupiesSpace != null && !a.IsDead && (owner == null || a.Owner?.PlayerName == owner)
 					&& (type == null || a.Info.Name == type) && (includeScenery || !IsScenery(a)))
 				.OrderBy(a => a.ActorID)
-				.Select(UnitState)
+				.Select(a => UnitState(AgentObservation.Live(a)))
 				.ToArray();
 		}
 
@@ -214,7 +216,12 @@ namespace OpenRA.Mods.Common.AgentSocket
 		/// </summary>
 		internal static bool IsScenery(Actor a)
 		{
-			return a.Info.Name == "mpspawn" || (a.Owner?.PlayerReference?.OwnsWorld == true && !IsUnit(a));
+			return IsSceneryInfo(a.Info, a.Owner);
+		}
+
+		internal static bool IsSceneryInfo(ActorInfo info, Player owner)
+		{
+			return info.Name == "mpspawn" || (owner?.PlayerReference?.OwnsWorld == true && !IsUnitInfo(info));
 		}
 
 		/// <summary>
@@ -222,7 +229,12 @@ namespace OpenRA.Mods.Common.AgentSocket
 		/// </summary>
 		internal static bool IsHusk(Actor a)
 		{
-			return a.Info.HasTraitInfo<HuskInfo>();
+			return IsHuskInfo(a.Info);
+		}
+
+		internal static bool IsHuskInfo(ActorInfo info)
+		{
+			return info.HasTraitInfo<HuskInfo>();
 		}
 
 		/// <summary>
@@ -231,7 +243,12 @@ namespace OpenRA.Mods.Common.AgentSocket
 		/// </summary>
 		static bool IsUnit(Actor a)
 		{
-			return a.Info.HasTraitInfo<MobileInfo>() || a.Info.HasTraitInfo<ArmamentInfo>();
+			return IsUnitInfo(a.Info);
+		}
+
+		static bool IsUnitInfo(ActorInfo info)
+		{
+			return info.HasTraitInfo<MobileInfo>() || info.HasTraitInfo<ArmamentInfo>();
 		}
 
 		/// <summary>
@@ -241,31 +258,16 @@ namespace OpenRA.Mods.Common.AgentSocket
 		static object[] StateUnits(World world)
 		{
 			var observer = world.LocalPlayer;
-			return StateActors(world, observer)
-				.OrderBy(a => a.ActorID)
-				.Select(a => UnitRow(a, observer))
+			return AgentObservation.Known(world, observer)
+				.OrderBy(o => o.Id)
+				.Select(o => UnitRow(o, observer))
 				.ToArray();
 		}
 
 		/// <summary>The row the units lists give an actor: the observer's own structure is slim (StructureV1), every other unit is UnitV1.</summary>
-		static object UnitRow(Actor a, Player observer)
+		static object UnitRow(ObservedActor o, Player observer)
 		{
-			return IsOwnStructure(a, observer) ? StructureState(a, observer) : UnitState(a);
-		}
-
-		/// <summary>The actors the state's units list holds, in no particular order: the occupying, non-scenery, non-husk actors the observer knows.</summary>
-		static IEnumerable<Actor> StateActors(World world, Player observer)
-		{
-			return world.Actors.Where(a => a.OccupiesSpace != null && !a.IsDead && !IsScenery(a) && !IsHusk(a) && IsInState(a, observer));
-		}
-
-		/// <summary>
-		/// The fog policy for the state's units (P2.7 defers enemy detail to the threat list): the local player's own actors always
-		/// appear, and every other actor only when AgentFog says the local player knows it. Without a local player nothing appears.
-		/// </summary>
-		static bool IsInState(Actor a, Player observer)
-		{
-			return AgentFog.Reported(a, observer);
+			return o.Live != null && IsOwnStructure(o.Live, observer) ? StructureState(o.Live, observer) : UnitState(o);
 		}
 
 		static bool IsOwnStructure(Actor a, Player observer)
@@ -320,26 +322,25 @@ namespace OpenRA.Mods.Common.AgentSocket
 			if (observer == null)
 				return null;
 
-			return player.World.Actors
-				.Where(a => a.Owner == player && a.OccupiesSpace != null && !a.IsDead && !IsScenery(a) && !IsHusk(a)
-					&& (player == observer || AgentFog.Known(a, observer)))
-				.GroupBy(a => a.Info.Name)
+			return AgentObservation.Known(player.World, observer)
+				.Where(o => o.Owner == player)
+				.GroupBy(o => o.Info.Name)
 				.OrderBy(g => g.Key, StringComparer.Ordinal)
 				.ToDictionary(g => g.Key, g => g.Count());
 		}
 
-		static UnitV1 UnitState(Actor a)
+		static UnitV1 UnitState(ObservedActor o)
 		{
-			var health = a.TraitOrDefault<IHealth>();
-			var facing = a.TraitOrDefault<IFacing>();
+			var live = o.Live;
 
 			// Undamaged is exactly full health (Health.DamageState), so a damage state is sent only below it.
-			var damaged = health != null && health.DamageState != DamageState.Undamaged;
+			var damaged = o.Damage is { } damage && damage != DamageState.Undamaged;
 
-			return new UnitV1(a.ActorID, a.Info.Name, a.Owner?.PlayerName,
-				[a.Location.X, a.Location.Y],
-				facing?.Facing.Angle, health?.HP, health?.MaxHP, damaged ? health.DamageState.ToString() : null,
-				a.IsIdle, a.CurrentActivity?.GetType().Name);
+			return new UnitV1(o.Id, o.Info.Name, o.Owner?.PlayerName,
+				[o.Cell.X, o.Cell.Y],
+				live?.TraitOrDefault<IFacing>()?.Facing.Angle, o.Hp, live?.TraitOrDefault<IHealth>()?.MaxHP,
+				damaged ? o.Damage.Value.ToString() : null,
+				live?.IsIdle, live?.CurrentActivity?.GetType().Name);
 		}
 
 		static PlayerV1 PlayerState(Player p, Player observer, bool statics)

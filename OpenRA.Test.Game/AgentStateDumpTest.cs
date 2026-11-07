@@ -315,7 +315,7 @@ namespace OpenRA.Test
 			var type = units[0].GetProperty("type").GetString();
 			var owner = units[0].GetProperty("owner").GetString();
 
-			// The expected count comes from the unfiltered actors command: state now omits the fogged enemies, and actors does not.
+			// The expected count comes from the unfiltered actors command: state omits the fogged enemy units, and actors does not.
 			using var all = Request("{\"cmd\":\"actors\"}");
 			var expected = all.RootElement.GetProperty("units").EnumerateArray().Count(u => u.GetProperty("type").GetString() == type);
 

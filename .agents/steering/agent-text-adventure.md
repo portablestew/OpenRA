@@ -46,7 +46,7 @@ description: OpenRA text_adventure patterns.
 - Avoid `digest:false` unless you need more detail. It drops `state` and the map keys from the reply, header included, so the reply gets thinner, not richer. For more detail, call `state`.
 - Prefer long waits over polling: `timeout_ticks` is an integer 0-1000. Call `state` for enemy IDs beyond `threats`. Use the wait header, `production` and `look` for routine monitoring.
 - A `known_counts` of zero means you have not seen any, not that there are none.
-- Fog and shroud: a structure you have seen stays visible there, and units will attack it. Its units row is the live one, not a snapshot. Units keep attacking after it is destroyed unless you scout it again.
+- Fog and shroud: a structure you have seen stays visible there, and units will attack it, but it gets no state updates: its units row is the snapshot from when you last saw it (AgentObservation.cs:74; FrozenUnderFog.cs:82, :109). Units keep attacking after it is destroyed unless you scout it again. An event's payload carries the values at the moment it was sent (a damaged or healed event on a fogged structure gives its hp after the hit), so it can be newer than the units row's snapshot.
 - Hidden artillery can hit your base from fog.
 - Attacked from the shroud: `attacker:null` with `attacker_shrouded:true` is a real but unseen attacker. `attacker_bearing` points from the victim at it (null when the firer died before the shot landed).
 - NoBuild `reason:"exit_blocked"` on a war factory: `SetRallyPoint` its `producer` to a cell clear of the exit: `{"cmd":"order","actor":<producer>,"order":"SetRallyPoint","cell":[x,y]}`.
@@ -86,12 +86,13 @@ description: OpenRA text_adventure patterns.
 ## Enemy structure intel
 
 - The fog-gated structure inventory is the full digest: state's units carries every known actor,
-  enemy structures included, at their live cell and hp (fog decides which actors are listed, not
-  what they show), and players[].known_counts is the per-type count of the live actors you know. threats is a top-15 by standoff, at most 3 per type
+  enemy structures included, at their frozen (last-seen) cell and hp while fogged, and live while you see
+  them (AgentObservation.cs:58-74; AgentStateDump.cs:332-341), and players[].known_counts is the per-type
+  count of what you know. threats is a top-15 by standoff, at most 3 per type
   (structures included) — a warning list, not an inventory.
 - actors has no fog gate: it lists every live actor matching the filters, so an enemy owner leaks
   structures you have never seen. Never point it at an enemy owner.
-- Membership is fog-gated, but the values are live: a seen-once structure stays listed while it
-  exists, and one that drops out of units, threats and known_counts has been destroyed, not merely
-  moved out of sight. Units keep attacking the dead one (line 57): re-scout before you count on a
-  structure or commit an attack.
+- Known is stale until re-scouted: a seen-once structure stays known at its last-seen cell and hp,
+  known_counts counts the destroyed-but-unscouted, and units keep attacking the dead one (the fog
+  rules above). Re-scout before you count on a structure or commit an attack. A destroyed structure
+  stays listed until its cell is seen again (FrozenActorLayer.cs:331; AgentObservation.cs:90).
