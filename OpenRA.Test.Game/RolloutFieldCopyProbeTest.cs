@@ -151,7 +151,7 @@ namespace OpenRA.Test
 		/// occurred during the timed samples. The copy-correctness arrays are built in <see cref="VerifyCopies"/>, after this
 		/// returns, so they are not live during the timed window.
 		/// </summary>
-		static List<double> TimeFork(OrderManager orderManager, out int gcGen0, out int gcGen1, out int gcGen2)
+		internal static List<double> TimeFork(OrderManager orderManager, out int gcGen0, out int gcGen1, out int gcGen2)
 		{
 			for (var i = 0; i < ForkWarmup; i++)
 				Assert.That(WorldForks.ForkForRollout(orderManager), Is.Not.Null, "The warm-up fork was refused.");
@@ -207,7 +207,7 @@ namespace OpenRA.Test
 			return (mismatchesA, mismatchesB);
 		}
 
-		sealed class CloneCoverage
+		internal sealed class CloneCoverage
 		{
 			public int ProductionRegistered;
 			public int ProductionUnsupported;
@@ -220,6 +220,9 @@ namespace OpenRA.Test
 			public long PlainFieldIterations;
 			public long StructFieldIterations;
 			public long PolicyCalls;
+
+			/// <summary>The value of every share-policy call, in call order, when recording is requested.</summary>
+			public List<object> PolicyValues;
 		}
 
 		/// <summary>
@@ -227,7 +230,7 @@ namespace OpenRA.Test
 		/// the registration count. A mirror walk of <c>ObjectGraphCloner.CloneValue</c>'s branches, with the same policy,
 		/// gives the field iterations; its registration count must equal the production count, or the mirror is wrong.
 		/// </summary>
-		static CloneCoverage MeasureCoverage(World world)
+		internal static CloneCoverage MeasureCoverage(World world, bool recordPolicyValues = false)
 		{
 			var cloner = new ObjectGraphCloner(WorldForks.ShareLiveAsset, WorldForks.DropUiSubscriber);
 			cloner.Clone(world);
@@ -236,6 +239,7 @@ namespace OpenRA.Test
 			{
 				ProductionRegistered = cloner.ClonedObjectCount,
 				ProductionUnsupported = cloner.Unsupported.Count,
+				PolicyValues = recordPolicyValues ? new List<object>(500000) : null,
 			};
 
 			var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -261,6 +265,7 @@ namespace OpenRA.Test
 			}
 
 			c.PolicyCalls++;
+			c.PolicyValues?.Add(value);
 			if (WorldForks.ShareLiveAsset(value))
 				return;
 
@@ -415,7 +420,7 @@ namespace OpenRA.Test
 			return ReferenceEquals(a, b);
 		}
 
-		static FieldInfo[] ComputeFields(Type type)
+		internal static FieldInfo[] ComputeFields(Type type)
 		{
 			var fields = new List<FieldInfo>();
 			for (var t = type; t != null && t != typeof(object); t = t.BaseType)
