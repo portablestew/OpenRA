@@ -51,3 +51,46 @@ description: OpenRA text_adventure patterns.
 - Attacked from the shroud: `attacker:null` with `attacker_shrouded:true` is a real but unseen attacker. `attacker_bearing` points from the victim at it (null when the firer died before the shot landed).
 - NoBuild `reason:"exit_blocked"` on a war factory: `SetRallyPoint` its `producer` to a cell clear of the exit: `{"cmd":"order","actor":<producer>,"order":"SetRallyPoint","cell":[x,y]}`.
 - Before a long wait, give an idle unit a cheap order: `{"cmd":"order","actor":<unit>,"order":"Move","cell":[x,y]}` (scouting past contact).
+
+## Harvesting economy
+
+- Payment is per bale, on unload, into the ore pool: a docked harvester unloads one bale per tick
+  (BaleUnloadDelay 1, mods/ra/rules/vehicles.yaml:324) and the refinery credits bale x value as
+  each bale leaves (Refinery.cs:55-91), capped by silo headroom. A full load is HARV capacity 20
+  (vehicles.yaml:329-331) x Ore 25 / Gems 50 (mods/ra/rules/player.yaml:4-6) = 500 / 1000 credits,
+  paid over ~20 ticks, not in one event.
+- income_per_s is not harvester income: it is the trailing-60-s average of every earned credit
+  (per-bale harvest, crates, bounties, sell refunds, spy theft), floored to integer, diluted in a
+  world's first minute, and about 0 with full silos while parked harvesters still hold ore.
+  spend_per_s is the full-power rate: under Low/Critical power items advance about one tick in
+  three (LowPowerModifier 300, player.yaml:17-88), so the real drain is about a third — the
+  production comparison advice holds only at full power.
+- Estimate trip income yourself: cycle = out + load + back + unload = ~30.9 x d + 120 ticks for a
+  one-way distance d cells (travel ~14.2 ticks/cell empty and ~16.7 loaded: HARV Speed 72
+  (vehicles.yaml:338), and a full harvester moves at 85% of that, since FullyLoadedSpeed 85 is a
+  speed-modifier percent, not a speed (Harvester.cs:44,281-283); load 20 bales x (1 harvest tick +
+  BaleLoadDelay 4); unload 20). At the default speed (25 ticks/s) one harvester on ore at d = 5/10/15
+  yields roughly 45 / 29 / 21 credits per second — a lower bound (no terrain, contention or dock queue).
+- One dock per refinery (structures.yaml:1297-1300; DockHost.cs:68) with at most 3 reservations
+  queued (DockHost.cs:27-28), and each refinery brings its own free harvester (FreeActor,
+  structures.yaml:1305-1307): refineries and harvesters scale together; build silos to bank more.
+- The field is finite: a cell holds at most 12 ore / 3 gems units (world.yaml:209,214), each
+  harvest takes exactly one (HarvestResource.cs:94), and ore does not regrow. Harvesters claim
+  cells against each other (HarvestResource.cs:52,108): spread patches rather than stacking.
+- Full silos stall the harvester at the dock — it accepts 0 bales and keeps docking
+  (Harvester.cs:185-201; Refinery.cs:64-70). SilosNeeded fires above 80% of capacity
+  (ResourceStorageWarning.cs:23-24), not only at the cap.
+- A Move or Stop cancels auto-harvest: re-issue Harvest (it re-queues itself after each docking).
+  Auto-search reaches 15 cells from the refinery, 8 from the harvester (vehicles.yaml:325-326).
+
+## Enemy structure intel
+
+- The fog-gated structure inventory is the full digest: state's units carries every known actor,
+  enemy structures included, at their frozen (last-seen) cell and hp, and players[].known_counts
+  is the per-type count of what you know. threats is a top-15 by standoff, at most 3 per type
+  (structures included) — a warning list, not an inventory.
+- actors has no fog gate: it lists every live actor matching the filters, so an enemy owner leaks
+  structures you have never seen. Never point it at an enemy owner.
+- Known is stale until re-scouted: a seen-once structure stays known at its last-seen cell and hp,
+  known_counts counts the destroyed-but-unscouted, and units keep attacking the dead one (the fog
+  rules above). Re-scout before you count on a structure or commit an attack.
