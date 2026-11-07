@@ -44,12 +44,13 @@ namespace OpenRA.Test
 			HeadlessMod.Require();
 		}
 
-		[Test]
-		[Explicit("Cycle 3 probe: struct-array copy per element versus block copy, on the S2 clone graph. Run with: " +
+		[TestCase(RolloutScenarios.Rung.S2)]
+		[TestCase(RolloutScenarios.Rung.S4)]
+		[Explicit("Cycle 3 probe: struct-array copy per element versus block copy, on the rung's clone graph. Run with: " +
 			"build-and-run.ps1 -Tests -Configuration Release -Filter \"FullyQualifiedName~RolloutStructArrayProbeTest\"")]
-		public void StructArrayPerElementVersusBlockCopy()
+		public void StructArrayPerElementVersusBlockCopy(RolloutScenarios.Rung rung)
 		{
-			using var parent = RolloutScenarios.Create(RolloutScenarios.Rung.S2);
+			using var parent = RolloutScenarios.Create(rung);
 
 			var arrays = new List<Array>();
 			var census = new Census();
@@ -86,7 +87,7 @@ namespace OpenRA.Test
 				.Select(kv => $"{kv.Key} ({kv.Value.Arrays} arrays, {kv.Value.Elements} elements)");
 
 			TestContext.Progress.WriteLine(string.Empty);
-			TestContext.Progress.WriteLine("== Cycle 3 probe: struct-array copy, per element vs block copy (rung S2, Release floor) ==");
+			TestContext.Progress.WriteLine($"== Cycle 3 probe: struct-array copy, per element vs block copy (rung {rung}, Release floor) ==");
 			TestContext.Progress.WriteLine($"  clone graph (mirror walk): arrays={census.Arrays} struct arrays={census.StructArrays} " +
 				$"(reference-free {census.FreeStructArrays}, reference-holding {census.RefStructArrays}) " +
 				$"struct elements: reference-free {census.FreeElements}, reference-holding {census.RefElements}");
@@ -104,12 +105,13 @@ namespace OpenRA.Test
 			TestContext.Progress.WriteLine($"  GC collections during the timed F window: gen0={gcGen0} gen1={gcGen1} gen2={gcGen2}");
 		}
 
-		[Test]
+		[TestCase(RolloutScenarios.Rung.S2)]
+		[TestCase(RolloutScenarios.Rung.S4)]
 		[Explicit("Cycle 3 probe: reference-holding struct arrays, per-field reflection versus block copy where every reference " +
 			"field is already shared. Run with: build-and-run.ps1 -Tests -Configuration Release -Filter \"FullyQualifiedName~RolloutStructArrayProbeTest\"")]
-		public void ReferenceHoldingStructArrayPerFieldVersusBlockCopy()
+		public void ReferenceHoldingStructArrayPerFieldVersusBlockCopy(RolloutScenarios.Rung rung)
 		{
-			using var parent = RolloutScenarios.Create(RolloutScenarios.Rung.S2);
+			using var parent = RolloutScenarios.Create(rung);
 
 			var arrays = new List<Array>();
 			var census = new Census();
@@ -145,7 +147,7 @@ namespace OpenRA.Test
 			Assert.That(mismatches, Is.Zero, "The per-field copy or the block copy did not reproduce every element.");
 
 			TestContext.Progress.WriteLine(string.Empty);
-			TestContext.Progress.WriteLine("== Cycle 3 probe: reference-holding struct arrays, per-field vs block copy (rung S2, Release floor) ==");
+			TestContext.Progress.WriteLine($"== Cycle 3 probe: reference-holding struct arrays, per-field vs block copy (rung {rung}, Release floor) ==");
 			TestContext.Progress.WriteLine($"  reference-holding struct arrays on the walk: {held.Count} arrays, {heldElements} elements");
 			TestContext.Progress.WriteLine($"  block-copy applicable (every reference field already shared): {applicable.Count} arrays, {elements} elements");
 			TestContext.Progress.WriteLine($"  shape A per-field (production CloneFieldsInto shape on each boxed element, {Passes} passes): mean {perFieldMs.Average(),9:F3} ms, min {perFieldMs.Min(),9:F3} ms");
@@ -156,12 +158,13 @@ namespace OpenRA.Test
 			TestContext.Progress.WriteLine($"  GC collections during the timed F window: gen0={gcGen0} gen1={gcGen1} gen2={gcGen2}");
 		}
 
-		[Test]
+		[TestCase(RolloutScenarios.Rung.S2)]
+		[TestCase(RolloutScenarios.Rung.S4)]
 		[Explicit("Cycle 3 probe: clone registration (allocate plus dictionary insert) with the default-capacity map versus a pre-sized map. " +
 			"Run with: build-and-run.ps1 -Tests -Configuration Release -Filter \"FullyQualifiedName~RolloutStructArrayProbeTest\"")]
-		public void ClonesRegistrationDefaultVersusPresized()
+		public void ClonesRegistrationDefaultVersusPresized(RolloutScenarios.Rung rung)
 		{
-			using var parent = RolloutScenarios.Create(RolloutScenarios.Rung.S2);
+			using var parent = RolloutScenarios.Create(rung);
 
 			var census = new Census();
 			Gather(parent.World, new List<Array>(), census, new HashSet<object>(ReferenceEqualityComparer.Instance));
@@ -187,7 +190,7 @@ namespace OpenRA.Test
 			}
 
 			TestContext.Progress.WriteLine(string.Empty);
-			TestContext.Progress.WriteLine("== Cycle 3 probe: clone registration, default-capacity vs pre-sized map (rung S2, Release floor) ==");
+			TestContext.Progress.WriteLine($"== Cycle 3 probe: clone registration, default-capacity vs pre-sized map (rung {rung}, Release floor) ==");
 			TestContext.Progress.WriteLine($"  population: plain objects {census.PlainObjects.Count} + arrays {census.ArrayObjects.Count} = {population.Count} registrations per clone");
 			TestContext.Progress.WriteLine($"  shape A default-capacity map (allocate + TryGetValue + Add, {Passes} passes): mean {defaultMs.Average(),9:F3} ms, min {defaultMs.Min(),9:F3} ms");
 			TestContext.Progress.WriteLine($"  shape B pre-sized map (same work, capacity = population, {Passes} passes):   mean {presizedMs.Average(),9:F3} ms, min {presizedMs.Min(),9:F3} ms");

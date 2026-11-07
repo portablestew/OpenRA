@@ -36,12 +36,13 @@ namespace OpenRA.Test
 			HeadlessMod.Require();
 		}
 
-		[Test]
-		[Explicit("Cycle 2 probe: the share policy per call versus a per-runtime-type memo, over the real S1 call sequence. Run with: " +
+		[TestCase(RolloutScenarios.Rung.S1)]
+		[TestCase(RolloutScenarios.Rung.S4)]
+		[Explicit("Cycle 2 probe: the share policy per call versus a per-runtime-type memo, over the real call sequence of the rung. Run with: " +
 			"build-and-run.ps1 -Tests -Configuration Release -Filter \"FullyQualifiedName~RolloutPolicyProbeTest\"")]
-		public void PolicyPerCallVersusPerTypeMemo()
+		public void PolicyPerCallVersusPerTypeMemo(RolloutScenarios.Rung rung)
 		{
-			using var parent = RolloutScenarios.Create(RolloutScenarios.Rung.S1);
+			using var parent = RolloutScenarios.Create(rung);
 			var coverage = RolloutFieldCopyProbeTest.MeasureCoverage(parent.World, recordPolicyValues: true);
 			var values = coverage.PolicyValues.ToArray();
 			var calls = values.Length;
@@ -96,7 +97,7 @@ namespace OpenRA.Test
 			}
 
 			TestContext.Progress.WriteLine(string.Empty);
-			TestContext.Progress.WriteLine("== Cycle 2 probe: share policy, per call (production) vs per-type memo (rung S1, Release floor) ==");
+			TestContext.Progress.WriteLine($"== Cycle 2 probe: share policy, per call (production) vs per-type memo (rung {rung}, Release floor) ==");
 			TestContext.Progress.WriteLine($"  calls per clone (recorded from the production clone's policy path): {calls}; distinct runtime types: {memo.Count}; shared (policy true): {shared}");
 			TestContext.Progress.WriteLine($"  memo correctness: mismatches={mismatches} over {calls} calls");
 			TestContext.Progress.WriteLine($"  shape A per-call ShareLiveAsset ({Passes} passes): mean {callMs.Average(),9:F3} ms, min {callMs.Min(),9:F3} ms");

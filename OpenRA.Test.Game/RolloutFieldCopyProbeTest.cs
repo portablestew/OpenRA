@@ -50,12 +50,13 @@ namespace OpenRA.Test
 			HeadlessMod.Require();
 		}
 
-		[Test]
+		[TestCase(RolloutScenarios.Rung.S1)]
+		[TestCase(RolloutScenarios.Rung.S4)]
 		[Explicit("Cycle 1 probe: reflection field copy versus a compiled per-type copier, with full-graph coverage. Run with: " +
 			"build-and-run.ps1 -Tests -Configuration Release -Filter \"FullyQualifiedName~RolloutFieldCopyProbeTest\"")]
-		public void FieldCopyReflectionVersusCompiled()
+		public void FieldCopyReflectionVersusCompiled(RolloutScenarios.Rung rung)
 		{
-			using var parent = RolloutScenarios.Create(RolloutScenarios.Rung.S1);
+			using var parent = RolloutScenarios.Create(rung);
 
 			var objects = new List<object>();
 			var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -131,7 +132,7 @@ namespace OpenRA.Test
 			}
 
 			TestContext.Progress.WriteLine(string.Empty);
-			TestContext.Progress.WriteLine("== Cycle 1 probe: field copy, reflection vs compiled (rung S1, Release floor) ==");
+			TestContext.Progress.WriteLine($"== Cycle 1 probe: field copy, reflection vs compiled (rung {rung}, Release floor) ==");
 			TestContext.Progress.WriteLine($"  coverage (full clone graph): production ClonedObjectCount={coverage.ProductionRegistered} unsupported={coverage.ProductionUnsupported} | " +
 				$"mirror registered={coverage.Registered} (plain {coverage.Plain}, arrays {coverage.Arrays}, dictionaries {coverage.Dictionaries}, hashsets {coverage.HashSets}, delegates {coverage.Delegates})");
 			TestContext.Progress.WriteLine($"  coverage (field iterations): plain objects {coverage.PlainFieldIterations} + struct values with references {coverage.StructFieldIterations} = {coverage.PlainFieldIterations + coverage.StructFieldIterations}");
