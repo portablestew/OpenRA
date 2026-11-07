@@ -42,11 +42,14 @@ namespace OpenRA.Test
 		/// </summary>
 		const int S0ActiveActors = 4;
 
-		/// <summary>Samples for F, one fresh fork each.</summary>
-		const int ForkSamples = 25;
+		/// <summary>
+		/// Samples for F, one fresh fork each. 100 is the smallest count at which a nearest-rank p95 is not just the
+		/// second-largest sample (with 25, the p95 is the 24th of 25); five samples lie above the p95 at 100.
+		/// </summary>
+		const int ForkSamples = 100;
 
 		/// <summary>Samples for T, each a fresh fork ticked over the production horizon.</summary>
-		const int TickSamples = 10;
+		const int TickSamples = 100;
 
 		[OneTimeSetUp]
 		public void InitializeMod()
@@ -79,7 +82,9 @@ namespace OpenRA.Test
 			public string Preconditions;
 			public string Runtime;
 			public List<double> ForkMs;
+			public List<double> ForkBytes;
 			public List<double> TickMs;
+			public List<double> TickBytes;
 		}
 
 		static RungResult Measure(RolloutScenarios.Rung rung)
@@ -104,17 +109,22 @@ namespace OpenRA.Test
 			}
 
 			var forkMs = new List<double>(ForkSamples);
+			var forkBytes = new List<double>(ForkSamples);
 			for (var i = 0; i < ForkSamples; i++)
 			{
 				var stopwatch = Stopwatch.StartNew();
+				var bytesBefore = GC.GetAllocatedBytesForCurrentThread();
 				var fork = WorldForks.ForkForRollout(parent.OrderManager);
+				var bytesAfter = GC.GetAllocatedBytesForCurrentThread();
 				stopwatch.Stop();
 
 				Assert.That(fork, Is.Not.Null, "The rollout fork was refused.");
 				forkMs.Add(stopwatch.Elapsed.TotalMilliseconds);
+				forkBytes.Add(bytesAfter - bytesBefore);
 			}
 
 			var tickMs = new List<double>(TickSamples);
+			var tickBytes = new List<double>(TickSamples);
 			for (var i = 0; i < TickSamples; i++)
 			{
 				var fork = WorldForks.ForkForRollout(parent.OrderManager);
@@ -124,7 +134,9 @@ namespace OpenRA.Test
 				var healthBefore = RolloutScenarios.ActiveHealth(fork);
 				var remainingBefore = RolloutScenarios.MidBuildRemaining(fork, playerId);
 
-				tickMs.Add(RolloutTickMs(fork));
+				var (ms, bytes) = RolloutTickMs(fork);
+				tickMs.Add(ms);
+				tickBytes.Add(bytes);
 
 				AssertLive(rung, fork, healthBefore, remainingBefore, playerId);
 			}
@@ -138,7 +150,9 @@ namespace OpenRA.Test
 				Preconditions = preconditions,
 				Runtime = RuntimeLine(),
 				ForkMs = forkMs,
+				ForkBytes = forkBytes,
 				TickMs = tickMs,
+				TickBytes = tickBytes,
 			};
 
 			Report(result, rung);
@@ -146,20 +160,24 @@ namespace OpenRA.Test
 		}
 
 		/// <summary>
-		/// Runs the production rollout step over the horizon inside a rollout scope and returns the mean per tick. The scope
-		/// and the timer wrap the ticks only, so the reads that check vitality are outside the timed region.
+		/// Runs the production rollout step over the horizon inside a rollout scope and returns the mean ms and the allocated
+		/// bytes per tick. The scope, the timer and the allocation counter wrap the ticks only, so the reads that check
+		/// vitality are outside the measured region.
 		/// </summary>
-		static double RolloutTickMs(World fork)
+		static (double Ms, double Bytes) RolloutTickMs(World fork)
 		{
 			WorldForks.EnterRolloutScope();
 			try
 			{
 				var stopwatch = Stopwatch.StartNew();
+				var bytesBefore = GC.GetAllocatedBytesForCurrentThread();
 				for (var i = 0; i < MonteCarloSinglePly.Horizon; i++)
 					fork.Tick();
 
+				var bytesAfter = GC.GetAllocatedBytesForCurrentThread();
 				stopwatch.Stop();
-				return stopwatch.Elapsed.TotalMilliseconds / MonteCarloSinglePly.Horizon;
+				return (stopwatch.Elapsed.TotalMilliseconds / MonteCarloSinglePly.Horizon,
+					(double)(bytesAfter - bytesBefore) / MonteCarloSinglePly.Horizon);
 			}
 			finally
 			{
@@ -209,10 +227,22 @@ namespace OpenRA.Test
 			TestContext.Progress.WriteLine($"  environment: {r.Runtime}");
 			TestContext.Progress.WriteLine($"  {r.Preconditions}");
 			TestContext.Progress.WriteLine($"  counts: active {r.Active} ({CountTarget(rung)}: {r.Composition}) / total {r.Total} (scenery and players included)");
+			TestContext.Progress.WriteLine($"  method: {ForkSamples} F and {TickSamples} T samples after warm-up; p95 = nearest-rank over the samples " +
+				"(sorted[ceil(0.95 n) - 1]); alloc = GC.GetAllocatedBytesForCurrentThread() delta around one call, no forced GC");
 			var f = $"  F  ForkForRollout ({r.ForkMs.Count,3} samples):";
-			TestContext.Progress.WriteLine($"{f} mean {r.ForkMs.Average(),9:F3} ms, min {r.ForkMs.Min(),9:F3} ms");
+			TestContext.Progress.WriteLine($"{f} mean {r.ForkMs.Average(),9:F3} ms, min {r.ForkMs.Min(),9:F3} ms, p95 {P95(r.ForkMs),9:F3} ms, " +
+				$"alloc mean {r.ForkBytes.Average(),12:N0} B/fork, p95 {P95(r.ForkBytes),12:N0} B/fork");
 			var t = $"  T  bare Tick x{MonteCarloSinglePly.Horizon} in scope ({r.TickMs.Count,3} samples):";
-			TestContext.Progress.WriteLine($"{t} mean {r.TickMs.Average(),9:F3} ms/tick, min {r.TickMs.Min(),9:F3} ms/tick");
+			TestContext.Progress.WriteLine($"{t} mean {r.TickMs.Average(),9:F3} ms/tick, min {r.TickMs.Min(),9:F3} ms/tick, p95 {P95(r.TickMs),9:F3} ms/tick, " +
+				$"alloc mean {r.TickBytes.Average(),12:N0} B/tick, p95 {P95(r.TickBytes),12:N0} B/tick");
+		}
+
+		/// <summary>Nearest-rank 95th percentile: the smallest sample with at least 95% of the samples at or below it.</summary>
+		static double P95(List<double> samples)
+		{
+			var sorted = samples.OrderBy(s => s).ToList();
+			var rank = (95 * sorted.Count + 99) / 100;
+			return sorted[rank - 1];
 		}
 
 		static string CountTarget(RolloutScenarios.Rung rung) => rung switch
