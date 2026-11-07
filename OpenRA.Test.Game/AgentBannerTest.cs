@@ -168,6 +168,25 @@ namespace OpenRA.Test
 				"The conventions should be introduced once.");
 		}
 
+		[TestCase(TestName = "The banner states what income_per_s counts, the power caveat, structures in threats, the actors fog gate, and empty available")]
+		public void BannerStatesTheCorrectedFacts()
+		{
+			var banner = Banner();
+			Assert.That(banner, Does.Contain("every earned credit counts: per-bale harvest, crates, bounties, sell refunds; about 0 with full silos while parked harvesters still hold ore."),
+				"The production row should say every earned credit counts, and that a full silo reads near 0.");
+			Assert.That(banner, Does.Contain("under Low or Critical power items advance about one tick in three, so the real drain is about a third."),
+				"The production row should say the spend rate is lower under low power.");
+			Assert.That(banner, Does.Contain("Compare the two in the power state you are in before queuing more."),
+				"The production row should say to compare in the power state you are in.");
+			Assert.That(banner, Does.Contain("threats: the top 15 known enemies by standoff; structures included, so it is not a units-only list"),
+				"threats should say structures are included.");
+			Assert.That(banner, Does.Contain("No fog gate: every live actor matching the filters is listed, so an enemy owner leaks structures you have never seen; "
+				+ "for a fog-fair enemy inventory use state's units and known_counts"),
+				"actors should say it has no fog gate.");
+			Assert.That(banner, Does.Contain("empty with low funds means unaffordable, not unbuildable: the error sentence names the cost and your funds"),
+				"available should say empty with low funds means unaffordable.");
+		}
+
 		[TestCase(TestName = "subscribe and unsubscribe are unknown commands, answered with the help hint")]
 		public void SubscribeIsAnUnknownCommand()
 		{

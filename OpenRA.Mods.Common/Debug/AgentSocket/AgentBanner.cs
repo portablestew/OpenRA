@@ -53,13 +53,13 @@ namespace OpenRA.Mods.Common.AgentSocket
 				+ " A player not allied with you has null funds, cash_funds, resource_funds, resource_funds_capacity and power."
 				+ " funds is the spendable total, cash_funds + resource_funds: the in-game counter and the number costs compare against."
 				+ " cash_funds is only the uncapped pool, and resource_funds only the harvested pool capped by resource_funds_capacity."
-				+ " threats: the top 15 known enemy units by standoff (the engine's Enemy relationship: neutral civilians and allies"
+				+ " threats: the top 15 known enemies by standoff; structures included, so it is not a units-only list (the engine's Enemy relationship: neutral civilians and allies"
 				+ " are not listed; husks are never listed; at most 3 per type; a recent attacker first), each with id, type, cell,"
 				+ " hp, attack_target (the friendly it hit recently, or null: only a recent attacker has one), heading (its facing, not a bearing),"
 				+ " bearing (from its closest friendly),"
 				+ " friendly_id and distance (world units, 1024 per cell) of that friendly.",
 				"{\"cmd\":\"state\"}"),
-			("actors", "owner, type (optional filters) -> units", "{\"cmd\":\"actors\",\"type\":\"e1\"}"),
+			("actors", "owner, type (optional filters) -> units. No fog gate: every live actor matching the filters is listed, so an enemy owner leaks structures you have never seen; for a fog-fair enemy inventory use state's units and known_counts", "{\"cmd\":\"actors\",\"type\":\"e1\"}"),
 			("maps", "-> maps", "{\"cmd\":\"maps\"}"),
 			("load_skirmish", "map (string: a uid or title from maps, or \"random\"; default random); speed (string: a game speed key, one of"
 				+ " slowest, slower, default, fast, faster, fastest; default default); opponents (array of objects, default one"
@@ -115,8 +115,8 @@ namespace OpenRA.Mods.Common.AgentSocket
 				+ " support power's key on the player actor)", "{\"cmd\":\"orders\",\"actor\":12}"),
 			("production", "-> player, funds, cash_funds, resource_funds, power, income_per_s, spend_per_s, queues (the local player's queues;"
 				+ " see Production keys). funds is cash_funds + resource_funds, the total can_afford compares against. income_per_s is the cash"
-				+ " earned per second, averaged over the last minute of game time; spend_per_s is what the items now building spend per second at full power, so"
-				+ " compare the two before queuing more. An item's eta_ticks is the ticks until it is done, counting the items ahead of it; null"
+				+ " earned per second, averaged over the last minute of game time; every earned credit counts: per-bale harvest, crates, bounties, sell refunds; about 0 with full silos while parked harvesters still hold ore. spend_per_s is what the items now building spend per second at full power; under Low or Critical power items advance about one tick in three, so the real drain is about a third. Compare the two in the power state you are in"
+				+ " before queuing more. An item's eta_ticks is the ticks until it is done, counting the items ahead of it; null"
 				+ " behind a finished item that waits for placement. A queue's options are listed"
 				+ " only when they changed since this connection last read them (changed says whether they were); the first read after"
 				+ " connect, and the first read after a world change, lists them all", "{\"cmd\":\"production\"}"),
@@ -130,7 +130,7 @@ namespace OpenRA.Mods.Common.AgentSocket
 				+ " error, ready:false and remaining_ticks", "{\"cmd\":\"powers\"}"),
 			("build", "item (string); optional count (positive int, default 1)\n"
 				+ "                -> ok, actor, queue_type, item, count, tick, min_effect_tick, ready, eta_ticks, add_per_s, blocked_by."
-				+ " Not buildable now: ok:false, error, available (the items build accepts now: buildable and affordable),"
+				+ " Not buildable now: ok:false, error, available (the items build accepts now: buildable and affordable; empty with low funds means unaffordable, not unbuildable: the error sentence names the cost and your funds),"
 				+ " missing_prerequisites (every unmet prerequisite; null if the refusal is not about prerequisites), ready and"
 				+ " eta_ticks (both null: a refused build queues nothing). On success, ready is always false, and eta_ticks is the"
 				+ " ticks until the first copy queued by this request is done, counting the items ahead of it in its queue at the"
