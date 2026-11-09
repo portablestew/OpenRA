@@ -77,7 +77,14 @@ namespace OpenRA.Test
 		}
 
 		/// <summary>Builds the S4 world, runs the build-up to the floors, and runs the activity window to the fork point.</summary>
-		public static HeadlessWorld Create()
+		public static HeadlessWorld Create() => Create(null);
+
+		/// <summary>
+		/// As <see cref="Create()"/>. After each window tick, <paramref name="checkpoint"/> is called with the world, quiet between
+		/// ticks, and the number of window ticks run so far (1 to <see cref="WindowTicks"/>). It may read the world and fork it,
+		/// but it must not change it.
+		/// </summary>
+		public static HeadlessWorld Create(Action<HeadlessWorld, int> checkpoint)
 		{
 			var w = HeadlessWorld.Create(RolloutScenarios.CombatSeed, HeadlessMod.MapUidByTitle(RolloutScenarios.S2MapTitle), StartingCash.ToString());
 
@@ -98,6 +105,7 @@ namespace OpenRA.Test
 			{
 				Drive(w, builders);
 				w.Tick(1);
+				checkpoint?.Invoke(w, t + 1);
 			}
 
 			var after = Observe(w, builders[0]);
