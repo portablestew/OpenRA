@@ -49,6 +49,7 @@ namespace OpenRA.Support
 		static readonly ConcurrentCache<Type, bool> StructHoldsReferences = new(ComputeStructHoldsReferences);
 		static readonly ConcurrentCache<Type, FieldInfo[]> FieldsByType = new(ComputeFields);
 		static readonly ConcurrentCache<Type, MethodInfo> HashSetAddMethod = new(ComputeHashSetAddMethod);
+		static readonly ConcurrentCache<Type, (PropertyInfo Property, ConstructorInfo Constructor)> ComparerAccessByType = new(ComputeComparerAccess);
 
 		readonly Dictionary<object, object> clones = new(ReferenceEqualityComparer.Instance);
 		readonly Func<object, bool> shareInstance;
@@ -318,19 +319,24 @@ namespace OpenRA.Support
 		/// </summary>
 		static object CreateWithComparer(Type type, object source)
 		{
-			var comparerProperty = type.GetProperty("Comparer", BindingFlags.Instance | BindingFlags.Public);
-			if (comparerProperty != null)
+			var (comparerProperty, ctor) = ComparerAccessByType[type];
+			if (comparerProperty != null && ctor != null)
 			{
 				var comparer = comparerProperty.GetValue(source);
 				if (comparer != null)
-				{
-					var ctor = type.GetConstructor([comparerProperty.PropertyType]);
-					if (ctor != null)
-						return ctor.Invoke([comparer]);
-				}
+					return ctor.Invoke([comparer]);
 			}
 
 			return Activator.CreateInstance(type);
+		}
+
+		static (PropertyInfo Property, ConstructorInfo Constructor) ComputeComparerAccess(Type type)
+		{
+			var comparerProperty = type.GetProperty("Comparer", BindingFlags.Instance | BindingFlags.Public);
+			if (comparerProperty == null)
+				return (null, null);
+
+			return (comparerProperty, type.GetConstructor([comparerProperty.PropertyType]));
 		}
 
 		void CloneFieldsInto(object original, object clone, Type type, string path)
