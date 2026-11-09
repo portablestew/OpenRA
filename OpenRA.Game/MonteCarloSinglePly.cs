@@ -160,9 +160,13 @@ namespace OpenRA
 			var candidates = new List<MonteCarloCandidate>(plans.Count);
 			foreach (var plan in plans)
 			{
+				MonteCarloInstrumentation.ForkRequests++;
 				var fork = WorldForks.ForkForRollout(orderManager);
 				if (fork == null)
+				{
+					MonteCarloInstrumentation.ForkRefusals++;
 					return null;
+				}
 
 				var forkUnit = fork.GetActorById(unit.ActorID)
 					?? throw new InvalidOperationException("The unit is missing from the rollout fork.");
@@ -177,17 +181,23 @@ namespace OpenRA
 				};
 
 				WorldForks.EnterRolloutScope();
+				var rolloutTicks = 0;
 				try
 				{
 					if (order != null)
 						forkUnit.ResolveOrder(order);
 					for (var i = 0; i < horizon; i++)
+					{
 						tick(fork);
+						rolloutTicks++;
+					}
 				}
 				finally
 				{
 					WorldForks.ExitRolloutScope();
 				}
+
+				MonteCarloInstrumentation.RolloutCompleted(rolloutTicks);
 
 				var unitDied = forkUnit.IsDead;
 				var ownHpDelta = (unitDied ? 0 : HpOf(forkUnit)) - unitStartHp;

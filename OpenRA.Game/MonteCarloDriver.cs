@@ -10,6 +10,7 @@
 #endregion
 
 using System;
+using System.Diagnostics;
 using OpenRA.Network;
 using OpenRA.Traits;
 
@@ -53,21 +54,28 @@ namespace OpenRA
 			if (!TakeDue(world.WorldTick))
 				return;
 
+			MonteCarloInstrumentation.Due++;
 			if (!ShouldDecide(world, out var unit, out var reason))
 			{
+				MonteCarloInstrumentation.Refused++;
 				Log.Write("debug", $"[MonteCarlo] no decision at tick {world.WorldTick}: {reason}");
 				return;
 			}
 
+			var decisionStart = Stopwatch.GetTimestamp();
 			var decidedFrom = unit.Location;
 			MonteCarloDecision decision;
+			long evaluationTicks;
 			try
 			{
+				var evaluationStart = Stopwatch.GetTimestamp();
 				decision = MonteCarloSinglePly.Evaluate(orderManager, unit, world.LocalPlayer);
+				evaluationTicks = Stopwatch.GetTimestamp() - evaluationStart;
 			}
 			catch (Exception e)
 			{
 				// The rollout scope is exited in a finally block, and the fork is discarded, so the live world is unaffected.
+				MonteCarloInstrumentation.Abandoned++;
 				Log.Write("debug", $"[MonteCarlo] decision abandoned at tick {world.WorldTick}: the evaluator threw {e.GetType().Name}: {e.Message}");
 				return;
 			}
@@ -77,7 +85,9 @@ namespace OpenRA
 				return;
 
 			LogDecision(world.WorldTick, decision);
-			Issue(world, unit, decidedFrom, decision);
+			var issued = Issue(world, unit, decidedFrom, decision);
+			MonteCarloInstrumentation.DecisionCompleted(decision.Winner.Kind, decision.Candidates.Count, issued,
+				Stopwatch.GetTimestamp() - decisionStart, evaluationTicks);
 		}
 
 		static void LogDecision(int worldTick, MonteCarloDecision decision)
